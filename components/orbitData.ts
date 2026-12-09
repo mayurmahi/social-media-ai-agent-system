@@ -16,6 +16,41 @@ export interface DepartmentConfig {
   agentIndex: number;
 }
 
+export interface BrandSetupData {
+  brand: string;
+  industry: string;
+  website: string;
+  about: string;
+  audience: string;
+  language: string;
+  tones: string[];
+  usp: string;
+}
+
+export interface MediaSetupData {
+  driveLink: string;
+  logoName: string;
+  files: string[];
+  brandColor: string;
+  watermark: boolean;
+}
+
+export interface ScheduleSetupData {
+  channels: string[];
+  privacy: string;
+  time: string;
+  format: string;
+  freq: string;
+  cta: string;
+}
+
+export interface ApprovalSetupData {
+  videoGate: string;
+  replyGate: string;
+  voiceover: string;
+  guard: string;
+}
+
 export type YouConfigItem =
   | {
       key: "brand";
@@ -25,11 +60,7 @@ export type YouConfigItem =
       color: string;
       done: boolean;
       summary: string;
-      data: {
-        brand: string;
-        about: string;
-        tones: string[];
-      };
+      data: BrandSetupData;
     }
   | {
       key: "media";
@@ -39,10 +70,7 @@ export type YouConfigItem =
       color: string;
       done: boolean;
       summary: string;
-      data: {
-        files: string[];
-        link: string;
-      };
+      data: MediaSetupData;
     }
   | {
       key: "schedule";
@@ -52,12 +80,7 @@ export type YouConfigItem =
       color: string;
       done: boolean;
       summary: string;
-      data: {
-        channels: string[];
-        time: string;
-        freq: string;
-        privacy: string;
-      };
+      data: ScheduleSetupData;
     }
   | {
       key: "approval";
@@ -67,11 +90,7 @@ export type YouConfigItem =
       color: string;
       done: boolean;
       summary: string;
-      data: {
-        videoGate: string;
-        replyGate: string;
-        guard: string;
-      };
+      data: ApprovalSetupData;
     };
 
 export const AGENTS: AgentConfig[] = [
@@ -145,10 +164,10 @@ export const AGENTS: AgentConfig[] = [
 
 export const DEPARTMENTS: DepartmentConfig[] = [
   { name: "Trend radar", tools: "Trends, Reddit", agentIndex: 0 },
-  { name: "Content", tools: "Claude, notes", agentIndex: 1 },
-  { name: "Creative", tools: "Canva, visuals", agentIndex: 2 },
-  { name: "Video", tools: "AITuber", agentIndex: 2 },
-  { name: "Scheduler", tools: "Make, YouTube API", agentIndex: 3 },
+  { name: "Content", tools: "Groq, scripts", agentIndex: 1 },
+  { name: "Creative", tools: "Assets, branding", agentIndex: 2 },
+  { name: "Video", tools: "FFmpeg, captions", agentIndex: 2 },
+  { name: "Scheduler", tools: "IST planner", agentIndex: 3 },
   { name: "Publishing", tools: "YouTube, IG, LinkedIn", agentIndex: 4 },
   { name: "Engage", tools: "Comments, DMs", agentIndex: 5 },
   { name: "Results", tools: "Views, reach", agentIndex: 5 },
@@ -166,50 +185,60 @@ export const PIPELINE_STEPS = [
 export const INITIAL_YOU_CONFIG: YouConfigItem[] = [
   {
     key: "brand",
-    title: "Brand & Voice",
-    sub: "Used by AI to write scripts, titles & captions",
-    defaultSummary: "Company intro & tone",
-    summary: "Company intro & tone",
+    title: "Company & Brand Voice",
+    sub: "Company details, audience & speaking style for any brand",
+    defaultSummary: "Company profile & tone",
+    summary: "Company profile & tone",
     color: "#a78bfa",
     done: false,
     data: {
       brand: "amAIze",
-      about: "Connects students, universities, startups & industry",
+      industry: "AI & Innovation",
+      website: "https://amaize.in",
+      about: "Connects students, universities, startups & industry on one platform",
+      audience: "Students, startup founders, universities & industry partners",
+      language: "English",
       tones: ["Warm", "Confident"],
+      usp: "Hands-on ecosystem · Real industry visibility",
     },
   },
   {
     key: "media",
-    title: "Brand Kit & Media",
-    sub: "Upload logo, photos or clips once for video AI",
-    defaultSummary: "Logo, photos & clips",
-    summary: "Logo, photos & clips",
+    title: "Brand Kit & Drive Assets",
+    sub: "Google Drive folder link, logo, product photos & clips",
+    defaultSummary: "Drive link, logo & photos",
+    summary: "Drive link, logo & photos",
     color: "#ff6b9d",
     done: false,
     data: {
-      files: ["logo-amaize.png", "hero-demo.mp4"],
-      link: "https://amaize.in",
+      driveLink: "",
+      logoName: "logo-amaize.png",
+      files: ["product-hero.jpg", "demo-clip.mp4"],
+      brandColor: "#ff6b9d",
+      watermark: true,
     },
   },
   {
     key: "schedule",
     title: "Channels & Schedule",
-    sub: "Choose platforms & preferred IST upload time",
-    defaultSummary: "YouTube · Best time IST",
-    summary: "YouTube · Best time IST",
+    sub: "Where & when AI posts your videos (IST)",
+    defaultSummary: "YouTube · 18:00 IST · 9:16",
+    summary: "YouTube · 18:00 IST · 9:16",
     color: "#ff8a4c",
     done: false,
     data: {
       channels: ["YouTube"],
-      time: "18:00",
-      freq: "3x / week",
       privacy: "Private first",
+      time: "18:00",
+      format: "9:16 Reels / Shorts",
+      freq: "3x / week",
+      cta: "Book a free demo · Link in description",
     },
   },
   {
     key: "approval",
-    title: "Approval Gate",
-    sub: "Nothing goes public without your click",
+    title: "Approval & Voiceover",
+    sub: "Control what goes public & how AI narrates videos",
     defaultSummary: "OK before live & replies",
     summary: "OK before live & replies",
     color: "#34d399",
@@ -217,7 +246,11 @@ export const INITIAL_YOU_CONFIG: YouConfigItem[] = [
     data: {
       videoGate: "Ask my OK first",
       replyGate: "AI drafts, I approve",
-      guard: "No hard sell",
+      voiceover: "AI Voice + Captions",
+      guard: "No hard sell, no fake urgency",
     },
   },
 ];
+
+export const SETUP_STORAGE_KEY = "amaize_orbit_company_setup_v1";
+export const AUTH_STORAGE_KEY = "amaize_orbit_admin_session_v1";

@@ -17,12 +17,30 @@ interface SetupPopupModalProps {
   ) => void;
 }
 
-const TONE_OPTIONS = ["Warm", "Confident", "Educational", "Friendly", "Bold"];
-const CHANNEL_OPTIONS = ["YouTube", "Instagram", "LinkedIn"];
+const TONE_OPTIONS = [
+  "Warm",
+  "Confident",
+  "Educational",
+  "Friendly",
+  "Bold",
+  "Professional",
+];
+const LANG_OPTIONS = ["English", "Hinglish", "Hindi"];
+const BRAND_COLORS = [
+  { name: "Rose", hex: "#ff6b9d" },
+  { name: "Sunset", hex: "#ff8a4c" },
+  { name: "Violet", hex: "#a78bfa" },
+  { name: "Blue", hex: "#3b82f6" },
+  { name: "Emerald", hex: "#10b981" },
+  { name: "Gold", hex: "#fbbf24" },
+];
+const CHANNEL_OPTIONS = ["YouTube", "Instagram", "LinkedIn", "Facebook"];
 const FREQ_OPTIONS = ["2x / week", "3x / week", "Daily", "Auto best"];
 const PRIVACY_OPTIONS = ["Private first", "Unlisted first"];
+const FORMAT_OPTIONS = ["9:16 Reels / Shorts", "16:9 YouTube", "Both formats"];
 const VIDEO_GATE_OPTIONS = ["Ask my OK first", "Auto-publish at slot"];
-const REPLY_GATE_OPTIONS = ["AI drafts, I approve", "Track only"];
+const REPLY_GATE_OPTIONS = ["AI drafts, I approve", "Monitor only"];
+const VOICEOVER_OPTIONS = ["AI Voice + Captions", "Text Captions Only"];
 
 function SetupFormFields({
   item,
@@ -33,39 +51,76 @@ function SetupFormFields({
   onSave: (data: YouConfigItem["data"], summary: string) => void;
   onClose: () => void;
 }) {
+  // 0: Company & Brand Voice
   const [brand, setBrand] = useState(
     item.key === "brand" ? item.data.brand : ""
+  );
+  const [industry, setIndustry] = useState(
+    item.key === "brand" ? item.data.industry : ""
+  );
+  const [website, setWebsite] = useState(
+    item.key === "brand" ? item.data.website : ""
   );
   const [about, setAbout] = useState(
     item.key === "brand" ? item.data.about : ""
   );
+  const [audience, setAudience] = useState(
+    item.key === "brand" ? item.data.audience : ""
+  );
+  const [language, setLanguage] = useState(
+    item.key === "brand" ? item.data.language : "English"
+  );
   const [tones, setTones] = useState<string[]>(
     item.key === "brand" ? item.data.tones : []
   );
+  const [usp, setUsp] = useState(item.key === "brand" ? item.data.usp : "");
 
+  // 1: Brand Kit & Drive Assets
+  const [driveLink, setDriveLink] = useState(
+    item.key === "media" ? item.data.driveLink : ""
+  );
+  const [logoName, setLogoName] = useState(
+    item.key === "media" ? item.data.logoName : ""
+  );
   const [files, setFiles] = useState<string[]>(
     item.key === "media" ? item.data.files : []
   );
-  const [link, setLink] = useState(item.key === "media" ? item.data.link : "");
+  const [brandColor, setBrandColor] = useState(
+    item.key === "media" ? item.data.brandColor : "#ff6b9d"
+  );
+  const [watermark, setWatermark] = useState(
+    item.key === "media" ? item.data.watermark : true
+  );
 
+  // 2: Channels & Schedule
   const [channels, setChannels] = useState<string[]>(
     item.key === "schedule" ? item.data.channels : ["YouTube"]
-  );
-  const [time, setTime] = useState(
-    item.key === "schedule" ? item.data.time : "18:00"
-  );
-  const [freq, setFreq] = useState(
-    item.key === "schedule" ? item.data.freq : "3x / week"
   );
   const [privacy, setPrivacy] = useState(
     item.key === "schedule" ? item.data.privacy : "Private first"
   );
+  const [time, setTime] = useState(
+    item.key === "schedule" ? item.data.time : "18:00"
+  );
+  const [format, setFormat] = useState(
+    item.key === "schedule" ? item.data.format : "9:16 Reels / Shorts"
+  );
+  const [freq, setFreq] = useState(
+    item.key === "schedule" ? item.data.freq : "3x / week"
+  );
+  const [cta, setCta] = useState(
+    item.key === "schedule" ? item.data.cta : ""
+  );
 
+  // 3: Approval & Voiceover
   const [videoGate, setVideoGate] = useState(
     item.key === "approval" ? item.data.videoGate : "Ask my OK first"
   );
   const [replyGate, setReplyGate] = useState(
     item.key === "approval" ? item.data.replyGate : "AI drafts, I approve"
+  );
+  const [voiceover, setVoiceover] = useState(
+    item.key === "approval" ? item.data.voiceover : "AI Voice + Captions"
   );
   const [guard, setGuard] = useState(
     item.key === "approval" ? item.data.guard : ""
@@ -77,32 +132,59 @@ function SetupFormFields({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (item.key === "brand") {
-      const cleanBrand = brand.trim() || "Brand";
-      const summary =
-        cleanBrand +
-        (tones.length ? " · " + tones.slice(0, 2).join(", ") : "");
-      onSave({ brand: cleanBrand, about: about.trim(), tones }, summary);
+      const cleanBrand = brand.trim() || "Company";
+      const summary = `${cleanBrand} · ${language}${tones.length ? " · " + tones[0] : ""}`;
+      onSave(
+        {
+          brand: cleanBrand,
+          industry: industry.trim(),
+          website: website.trim(),
+          about: about.trim(),
+          audience: audience.trim(),
+          language,
+          tones,
+          usp: usp.trim(),
+        },
+        summary
+      );
     } else if (item.key === "media") {
-      const cleanLink = link.trim();
-      const summary = files.length
-        ? `${files.length} file${files.length > 1 ? "s" : ""} ready`
-        : cleanLink
-          ? "Brand link added"
-          : "Media ready";
-      onSave({ files, link: cleanLink }, summary);
+      const cleanDrive = driveLink.trim();
+      const summary = cleanDrive
+        ? `Drive linked · ${files.length} files`
+        : `${files.length} asset${files.length === 1 ? "" : "s"}${logoName ? " · Logo" : ""}`;
+      onSave(
+        {
+          driveLink: cleanDrive,
+          logoName,
+          files,
+          brandColor,
+          watermark,
+        },
+        summary
+      );
     } else if (item.key === "schedule") {
       const safeChannels = channels.length ? channels : ["YouTube"];
       const safeTime = time || "18:00";
       const summary = `${safeChannels.join(", ")} · ${safeTime} IST`;
       onSave(
-        { channels: safeChannels, time: safeTime, freq, privacy },
+        {
+          channels: safeChannels,
+          privacy,
+          time: safeTime,
+          format,
+          freq,
+          cta: cta.trim(),
+        },
         summary
       );
     } else {
       const summary = videoGate.includes("Ask")
-        ? "OK for videos & replies"
-        : "Auto video · OK replies";
-      onSave({ videoGate, replyGate, guard: guard.trim() }, summary);
+        ? `OK required · ${voiceover.split("+")[0].trim()}`
+        : `Auto video · ${voiceover.split("+")[0].trim()}`;
+      onSave(
+        { videoGate, replyGate, voiceover, guard: guard.trim() },
+        summary
+      );
     }
   };
 
@@ -111,26 +193,90 @@ function SetupFormFields({
       <div className="pf">
         {item.key === "brand" && (
           <>
-            <div>
-              <label className="flab">Company / Brand name</label>
-              <input
-                className="fin"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="e.g. amAIze"
-                required
-                autoFocus
-              />
+            <div className="pf-row">
+              <div>
+                <label className="flab">Company / Brand name</label>
+                <input
+                  className="fin"
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="e.g. BDS Robotics, amAIze"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="flab">Industry / Category</label>
+                <input
+                  className="fin"
+                  value={industry}
+                  onChange={(e) => setIndustry(e.target.value)}
+                  placeholder="e.g. Manufacturing, EdTech"
+                />
+              </div>
             </div>
+
+            <div className="pf-row">
+              <div>
+                <label className="flab">Website URL (optional)</label>
+                <input
+                  className="fin"
+                  type="url"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="https://company.com"
+                />
+              </div>
+              <div>
+                <label className="flab">Content language</label>
+                <div className="chips">
+                  {LANG_OPTIONS.map((lang) => (
+                    <button
+                      key={lang}
+                      type="button"
+                      className={`chip${language === lang ? " on" : ""}`}
+                      onClick={() => setLanguage(lang)}
+                    >
+                      {lang}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             <div>
-              <label className="flab">What do you offer? (1–2 lines)</label>
+              <label className="flab">
+                Products / Services &amp; what your company does
+              </label>
               <textarea
                 className="fta"
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
-                placeholder="Describe your product or audience in simple words..."
+                placeholder="Explain your main products or machines in 2–3 simple lines..."
               />
             </div>
+
+            <div className="pf-row">
+              <div>
+                <label className="flab">Target customers / Audience</label>
+                <input
+                  className="fin"
+                  value={audience}
+                  onChange={(e) => setAudience(e.target.value)}
+                  placeholder="e.g. Factory owners, students"
+                />
+              </div>
+              <div>
+                <label className="flab">Key USP / Offer</label>
+                <input
+                  className="fin"
+                  value={usp}
+                  onChange={(e) => setUsp(e.target.value)}
+                  placeholder="e.g. German tech · Free demo"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="flab">Speaking tone</label>
               <div className="chips">
@@ -152,7 +298,65 @@ function SetupFormFields({
         {item.key === "media" && (
           <>
             <div>
-              <label className="flab">Logo, product photos &amp; clips</label>
+              <label className="flab">
+                Google Drive assets folder link (images &amp; clips)
+              </label>
+              <input
+                className="fin"
+                type="url"
+                value={driveLink}
+                onChange={(e) => setDriveLink(e.target.value)}
+                placeholder="https://drive.google.com/drive/folders/..."
+                autoFocus
+              />
+              <p className="fhint">
+                Set folder access to &ldquo;Anyone with the link can view&rdquo; so AI
+                can fetch product photos &amp; clips automatically.
+              </p>
+            </div>
+
+            <div className="pf-row">
+              <div>
+                <label className="flab">Company logo (PNG / SVG)</label>
+                <label className="fdrop fdrop-sm">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) setLogoName(f.name);
+                    }}
+                  />
+                  <b>{logoName ? `✓ ${logoName}` : "+ Upload logo"}</b>
+                  <small>Used as corner watermark</small>
+                </label>
+              </div>
+              <div>
+                <label className="flab">Watermark on videos</label>
+                <div className="chips">
+                  <button
+                    type="button"
+                    className={`chip${watermark ? " on" : ""}`}
+                    onClick={() => setWatermark(true)}
+                  >
+                    Show logo
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip${!watermark ? " on" : ""}`}
+                    onClick={() => setWatermark(false)}
+                  >
+                    Clean video
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="flab">
+                Or upload product photos &amp; video clips directly
+              </label>
               <label className="fdrop">
                 <input
                   type="file"
@@ -163,29 +367,58 @@ function SetupFormFields({
                     const picked = Array.from(e.target.files || []).map(
                       (f) => f.name
                     );
-                    if (picked.length) setFiles(picked);
+                    if (picked.length) {
+                      setFiles((prev) =>
+                        Array.from(new Set([...prev, ...picked]))
+                      );
+                    }
                   }}
                 />
-                <b>+ Choose photos, logo or clips</b>
-                <small>Upload once — AI Video Agent reuses them</small>
+                <b>+ Choose photos, product shots or raw clips</b>
+                <small>
+                  FFmpeg + AI arranges these into reels &amp; Shorts
+                </small>
               </label>
-              <div className="flist">
-                {files.map((f, idx) => (
-                  <span key={`${f}-${idx}`} className="fchip">
-                    📎 {f}
-                  </span>
+              {files.length > 0 && (
+                <div className="flist">
+                  {files.map((f, idx) => (
+                    <span key={`${f}-${idx}`} className="fchip">
+                      📎 {f}
+                      <button
+                        type="button"
+                        className="fchip-x"
+                        aria-label={`Remove ${f}`}
+                        onClick={() =>
+                          setFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="flab">Brand caption accent color</label>
+              <div className="chips">
+                {BRAND_COLORS.map((bc) => (
+                  <button
+                    key={bc.hex}
+                    type="button"
+                    className={`chip${brandColor === bc.hex ? " on" : ""}`}
+                    onClick={() => setBrandColor(bc.hex)}
+                  >
+                    <span
+                      className="cdot"
+                      style={{ background: bc.hex }}
+                      aria-hidden="true"
+                    />
+                    {bc.name}
+                  </button>
                 ))}
               </div>
-            </div>
-            <div>
-              <label className="flab">Website or folder link (optional)</label>
-              <input
-                className="fin"
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-                placeholder="https://..."
-                autoFocus
-              />
             </div>
           </>
         )}
@@ -207,9 +440,10 @@ function SetupFormFields({
                 ))}
               </div>
             </div>
+
             <div className="pf-row">
               <div>
-                <label className="flab">Preferred time (IST)</label>
+                <label className="flab">Preferred publish time (IST)</label>
                 <input
                   type="time"
                   className="fin"
@@ -218,7 +452,7 @@ function SetupFormFields({
                 />
               </div>
               <div>
-                <label className="flab">Upload visibility</label>
+                <label className="flab">Upload visibility before OK</label>
                 <div className="chips">
                   {PRIVACY_OPTIONS.map((p) => (
                     <button
@@ -233,19 +467,47 @@ function SetupFormFields({
                 </div>
               </div>
             </div>
+
             <div>
-              <label className="flab">Posting frequency</label>
+              <label className="flab">Video aspect ratio / format</label>
               <div className="chips">
-                {FREQ_OPTIONS.map((q) => (
+                {FORMAT_OPTIONS.map((fmt) => (
                   <button
-                    key={q}
+                    key={fmt}
                     type="button"
-                    className={`chip${freq === q ? " on" : ""}`}
-                    onClick={() => setFreq(q)}
+                    className={`chip${format === fmt ? " on" : ""}`}
+                    onClick={() => setFormat(fmt)}
                   >
-                    {q}
+                    {fmt}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="pf-row">
+              <div>
+                <label className="flab">Posting frequency</label>
+                <div className="chips">
+                  {FREQ_OPTIONS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className={`chip${freq === q ? " on" : ""}`}
+                      onClick={() => setFreq(q)}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="flab">Default call-to-action (CTA)</label>
+                <input
+                  className="fin"
+                  value={cta}
+                  onChange={(e) => setCta(e.target.value)}
+                  placeholder="e.g. Call or visit link in bio"
+                />
               </div>
             </div>
           </>
@@ -254,7 +516,7 @@ function SetupFormFields({
         {item.key === "approval" && (
           <>
             <div>
-              <label className="flab">Before a video goes Public</label>
+              <label className="flab">Before a generated video goes Public</label>
               <div className="chips">
                 {VIDEO_GATE_OPTIONS.map((o) => (
                   <button
@@ -268,6 +530,7 @@ function SetupFormFields({
                 ))}
               </div>
             </div>
+
             <div>
               <label className="flab">YouTube comment replies</label>
               <div className="chips">
@@ -283,13 +546,30 @@ function SetupFormFields({
                 ))}
               </div>
             </div>
+
             <div>
-              <label className="flab">Things AI should avoid</label>
+              <label className="flab">Video narration style (Free stack)</label>
+              <div className="chips">
+                {VOICEOVER_OPTIONS.map((vo) => (
+                  <button
+                    key={vo}
+                    type="button"
+                    className={`chip${voiceover === vo ? " on" : ""}`}
+                    onClick={() => setVoiceover(vo)}
+                  >
+                    {vo}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="flab">Words, claims or style AI must avoid</label>
               <input
                 className="fin"
                 value={guard}
                 onChange={(e) => setGuard(e.target.value)}
-                placeholder="e.g. No hard sell, no fake claims"
+                placeholder="e.g. No hard sell, no fake discounts"
               />
             </div>
           </>

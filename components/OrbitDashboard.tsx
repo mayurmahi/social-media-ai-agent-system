@@ -1,11 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AGENTS,
+  AUTH_STORAGE_KEY,
   DEPARTMENTS,
   INITIAL_YOU_CONFIG,
   PIPELINE_STEPS,
+  SETUP_STORAGE_KEY,
   YouConfigItem,
 } from "./orbitData";
 import {
@@ -62,6 +65,10 @@ export default function OrbitDashboard() {
   const [showApproval, setShowApproval] = useState(false);
 
   const [youItems, setYouItems] = useState<YouConfigItem[]>(INITIAL_YOU_CONFIG);
+  const [adminSession, setAdminSession] = useState<{
+    username: string;
+    company: string;
+  } | null>(null);
   const [activeYouIdx, setActiveYouIdx] = useState<number | null>(null);
   const [poppingIdx, setPoppingIdx] = useState<number | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLLIElement | null>(null);
@@ -147,12 +154,33 @@ export default function OrbitDashboard() {
     []
   );
 
-  // Sync reduced motion & live clock
+  // Sync reduced motion, live clock, and saved local preview state
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const initTimer = setTimeout(() => {
       setReducedMotion(mq.matches);
       setClock(nowTime());
+      try {
+        const rawSetup = localStorage.getItem(SETUP_STORAGE_KEY);
+        if (rawSetup) {
+          const parsed = JSON.parse(rawSetup) as YouConfigItem[];
+          if (Array.isArray(parsed) && parsed.length === INITIAL_YOU_CONFIG.length) {
+            setYouItems(parsed);
+          }
+        }
+        const rawAuth = localStorage.getItem(AUTH_STORAGE_KEY);
+        if (rawAuth) {
+          const auth = JSON.parse(rawAuth);
+          if (auth?.username) {
+            setAdminSession({
+              username: String(auth.username),
+              company: String(auth.company || "Workspace"),
+            });
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
     }, 0);
     const onMqChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     mq.addEventListener("change", onMqChange);
@@ -491,11 +519,17 @@ export default function OrbitDashboard() {
     data: YouConfigItem["data"],
     summary: string
   ) => {
-    setYouItems((prev) =>
-      prev.map((item, k) =>
+    setYouItems((prev) => {
+      const next = prev.map((item, k) =>
         k === idx ? ({ ...item, done: true, summary, data } as YouConfigItem) : item
-      )
-    );
+      );
+      try {
+        localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
     setActiveYouIdx(null);
     setAnchorEl(null);
     setTimeout(() => {
@@ -504,18 +538,80 @@ export default function OrbitDashboard() {
     }, 140);
   };
 
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setAdminSession(null);
+  };
+
   const doneCount = agentStates.filter((s) => s === "Done").length;
   const pctValue = Math.round((doneCount / AGENTS.length) * 100);
   const totalActions = feeds.reduce((sum, list) => sum + list.length, 0);
   const configuredCount = youItems.filter((item) => item.done).length;
 
-  const brandConfig = youItems[0];
+  const brandConfig = youItems[0].key === "brand" ? youItems[0] : null;
+  const mediaConfig = youItems[1].key === "media" ? youItems[1] : null;
+  const scheduleConfig = youItems[2].key === "schedule" ? youItems[2] : null;
+  const approvalConfig = youItems[3].key === "approval" ? youItems[3] : null;
+
   const focusTags =
-    brandConfig.key === "brand" && brandConfig.done && brandConfig.data.tones.length
+    brandConfig && brandConfig.done && brandConfig.data.tones.length
       ? brandConfig.data.tones.slice(0, 3)
       : ["Warm", "Confident", "No hard sell"];
 
   const selectedAgent = AGENTS[selectedIdx];
+  const dynamicPreview = (() => {
+    if (selectedIdx === 0 && brandConfig?.done) {
+      return {
+        tag: "DNA",
+        title: `${brandConfig.data.brand} · ${brandConfig.data.language}`,
+        subtitle: brandConfig.data.usp || brandConfig.data.about || selectedAgent.preview.subtitle,
+      };
+    }
+    if (selectedIdx === 1 && brandConfig?.done) {
+      return {
+        tag: "SCRIPT",
+        title: `Groq script for ${brandConfig.data.brand}`,
+        subtitle: brandConfig.data.audience || selectedAgent.preview.subtitle,
+      };
+    }
+    if (selectedIdx === 2 && mediaConfig?.done) {
+      const assetNote = mediaConfig.data.driveLink
+        ? "Drive folder + FFmpeg render"
+        : `${mediaConfig.data.files.length} assets + FFmpeg render`;
+      return {
+        tag: "REEL",
+        title: scheduleConfig?.data.format || "9:16 video storyboard",
+        subtitle: `${assetNote}${approvalConfig ? ` · ${approvalConfig.data.voiceover}` : ""}`,
+      };
+    }
+    if (selectedIdx === 3 && scheduleConfig?.done) {
+      return {
+        tag: "IST",
+        title: `${scheduleConfig.data.time} IST · ${scheduleConfig.data.freq}`,
+        subtitle: `${scheduleConfig.data.channels.join(", ")} (${scheduleConfig.data.privacy})`,
+      };
+    }
+    if (selectedIdx === 4 && scheduleConfig?.done) {
+      return {
+        tag: "LIVE",
+        title: `${scheduleConfig.data.channels.join(" · ")} ready`,
+        subtitle: approvalConfig?.data.videoGate || selectedAgent.preview.subtitle,
+      };
+    }
+    if (selectedIdx === 5 && approvalConfig?.done) {
+      return {
+        tag: "REPLY",
+        title: approvalConfig.data.replyGate,
+        subtitle: approvalConfig.data.guard || selectedAgent.preview.subtitle,
+      };
+    }
+    return selectedAgent.preview;
+  })();
+  const channelCount = scheduleConfig ? scheduleConfig.data.channels.length : 3;
   const anyWorking = isRunning && activeWorkingIdx >= 0;
 
   return (
@@ -528,12 +624,28 @@ export default function OrbitDashboard() {
           <h1>amAIze Orbit</h1>
           <p className="tag">AI-native social media agent team</p>
         </div>
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
           <span className="pill">
             <i className="dot" />
             Live · 6 agents
           </span>
           <span className="pill">{clock}</span>
+          {adminSession ? (
+            <span className="pill auth-pill">
+              {adminSession.company}
+              <button
+                type="button"
+                className="auth-out"
+                onClick={handleLogout}
+              >
+                Logout
+              </button>
+            </span>
+          ) : (
+            <Link href="/login" className="pill auth-pill">
+              Admin Login
+            </Link>
+          )}
           <span className="pill demo">Demo</span>
         </div>
       </header>
@@ -988,11 +1100,11 @@ export default function OrbitDashboard() {
           >
             <div className="sp-thumb">
               <AgentIcon index={selectedIdx} size={14} />
-              <span>{selectedAgent.preview.tag}</span>
+              <span>{dynamicPreview.tag}</span>
             </div>
             <div className="sp-body">
-              <b>{selectedAgent.preview.title}</b>
-              <small>{selectedAgent.preview.subtitle}</small>
+              <b>{dynamicPreview.title}</b>
+              <small>{dynamicPreview.subtitle}</small>
             </div>
           </div>
 
@@ -1034,7 +1146,7 @@ export default function OrbitDashboard() {
               <b>{doneCount}</b>Agents done
             </div>
             <div>
-              <b>3</b>Channels
+              <b>{channelCount}</b>Channels
             </div>
           </div>
           <div className="cnt">
