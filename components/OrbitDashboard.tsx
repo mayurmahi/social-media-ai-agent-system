@@ -29,7 +29,10 @@ interface FeedEntry {
 
 function pos(deg: number): [number, number] {
   const rad = (deg * Math.PI) / 180;
-  return [50 + 35.5 * Math.sin(rad), 50 - 35.5 * Math.cos(rad)];
+  return [
+    +(50 + 35.5 * Math.sin(rad)).toFixed(2),
+    +(50 - 35.5 * Math.cos(rad)).toFixed(2),
+  ];
 }
 
 function nowTime(): string {
@@ -84,20 +87,21 @@ export default function OrbitDashboard() {
   const runFlagRef = useRef(false);
 
   const agentGeometry = useMemo(() => {
+    const r = (n: number) => +n.toFixed(2);
     return AGENTS.map((_, i) => {
       const deg = i * 60;
       const rad = (deg * Math.PI) / 180;
       const r0 = 12;
       const r1 = 26.75;
-      const x0 = 50 + r0 * Math.sin(rad);
-      const y0 = 50 - r0 * Math.cos(rad);
-      const x1 = 50 + r1 * Math.sin(rad);
-      const y1 = 50 - r1 * Math.cos(rad);
+      const x0 = r(50 + r0 * Math.sin(rad));
+      const y0 = r(50 - r0 * Math.cos(rad));
+      const x1 = r(50 + r1 * Math.sin(rad));
+      const y1 = r(50 - r1 * Math.cos(rad));
       const sign = i % 2 ? 1 : -1;
-      const mx = (x0 + x1) / 2 + sign * 3.2 * Math.cos(rad);
-      const my = (y0 + y1) / 2 + sign * 3.2 * Math.sin(rad);
+      const mx = r((x0 + x1) / 2 + sign * 3.2 * Math.cos(rad));
+      const my = r((y0 + y1) / 2 + sign * 3.2 * Math.sin(rad));
       const dd = `M${x0} ${y0}Q${mx} ${my} ${x1} ${y1}`;
-      const tickPath = `M${(x0 + x1) / 2} ${(y0 + y1) / 2}l${i % 2 ? -2 : 2} ${i % 2 ? 2 : -2}`;
+      const tickPath = `M${r((x0 + x1) / 2)} ${r((y0 + y1) / 2)}l${i % 2 ? -2 : 2} ${i % 2 ? 2 : -2}`;
       const center = pos(deg);
       return { dd, tickPath, center };
     });
@@ -137,8 +141,8 @@ export default function OrbitDashboard() {
   const waveBars = useMemo(
     () =>
       Array.from({ length: 9 }, (_, i) => ({
-        height: `${(30 + Math.abs(Math.sin(i * 1.3)) * 70).toFixed(1)}%`,
-        delay: `${(i * 0.1).toFixed(1)}s`,
+        height: `${Number((30 + Math.abs(Math.sin(i * 1.3)) * 70).toFixed(1))}%`,
+        delay: `${Number((i * 0.1).toFixed(1))}s`,
       })),
     []
   );
@@ -852,7 +856,7 @@ export default function OrbitDashboard() {
                   style={
                     {
                       "--ac": ag.color,
-                      "--p": agentProgress[i],
+                      "--p": String(agentProgress[i]),
                       left: `${agentGeometry[i].center[0]}%`,
                       top: `${agentGeometry[i].center[1]}%`,
                     } as React.CSSProperties
@@ -945,7 +949,7 @@ export default function OrbitDashboard() {
                   <div>
                     {dept.name}
                     <span className="tl">{dept.tools}</span>
-                    <div className="bar" style={{ "--p": p } as React.CSSProperties}>
+                    <div className="bar" style={{ "--p": String(p) } as React.CSSProperties}>
                       <i />
                     </div>
                   </div>
