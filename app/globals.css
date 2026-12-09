@@ -1,0 +1,72 @@
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap");
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --navy: #0b1f3a;
+  --navy-deep: #061327;
+  --gold: #e8b84b;
+  --teal: #00c2a8;
+  --mist: #9fb3c8;
+}
+
+html,
+body {
+  @apply bg-slate-50 text-slate-900 transition-colors duration-300;
+  font-family: "Inter", system-ui, sans-serif;
+  scroll-behavior: smooth;
+  overflow-x: hidden;
+  min-height: 100%;
+}
+
+html.dark body {
+  background: linear-gradient(135deg, #061327 0%, #0a2340 45%, #061327 100%);
+  color: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+h1,
+h2,
+h3,
+.display {
+  font-family: "Outfit", system-ui, sans-serif;
+}
+
+::selection {
+  background: rgba(232, 184, 75, 0.35);
+  color: white;
+}
+
+.panel {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .panel {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(6, 19, 39, 0.72);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+.eyebrow {
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
