@@ -1,449 +1,508 @@
 "use client";
 
-import Link from "next/link";
+import React, { useState } from "react";
 import {
-  FiArrowRight,
   FiCheckCircle,
-  FiCheckSquare,
-  FiClock,
-  FiCpu,
-  FiDatabase,
-  FiEdit3,
-  FiLayers,
-  FiMessageSquare,
+  FiFilm,
+  FiImage,
+  FiLoader,
   FiPlay,
-  FiSend,
-  FiShield,
-  FiSliders,
+  FiRotateCcw,
   FiUpload,
-  FiVideo,
+  FiX,
   FiZap,
 } from "react-icons/fi";
 import { FaInstagram, FaLinkedin, FaYoutube } from "react-icons/fa";
-import { useAgentStore, SocialChannelPlatform } from "@/lib/agent-store";
+import OrchestratorHub, {
+  AgentId,
+  AgentRunState,
+  ORCHESTRATION_AGENTS,
+} from "@/components/OrchestratorHub";
 
-const CHANNEL_ICON: Record<SocialChannelPlatform, React.ReactNode> = {
-  YouTube: <FaYoutube className="text-red-500 h-4 w-4" />,
-  LinkedIn: <FaLinkedin className="text-blue-500 h-4 w-4" />,
-  Instagram: <FaInstagram className="text-pink-500 h-4 w-4" />,
+interface UploadedImage {
+  id: string;
+  name: string;
+  url: string;
+}
+
+interface AutonomousOutput {
+  brandVoiceSummary: string;
+  title: string;
+  script: string;
+  caption: string;
+  tags: string[];
+  videoDuration: string;
+  videoFormat: string;
+  scheduledSlot: string;
+  platforms: ("YouTube" | "Instagram" | "LinkedIn")[];
+  sampleReply: {
+    viewer: string;
+    comment: string;
+    aiReply: string;
+  };
+}
+
+const INITIAL_STATES: Record<AgentId, AgentRunState> = {
+  brand: "idle",
+  content: "idle",
+  video: "idle",
+  scheduler: "idle",
+  publisher: "idle",
+  engage: "idle",
 };
 
-export default function ControlRoomPage() {
-  const { activeCompany, updateCompany, runs, threads, agents, toggleAgent } =
-    useAgentStore();
+const QUICK_PROMPTS = [
+  "ProofForge launch: show how students turn lab projects into verified credentials.",
+  "Campus Hiring Hub: how companies shortlist verified engineering talent faster.",
+  "Industry PoC Challenge: connecting universities and enterprises on real problems.",
+];
 
-  const companyRuns = runs.filter((r) => r.companyId === activeCompany.id);
-  const companyThreads = threads.filter((t) => t.companyId === activeCompany.id);
-  const pendingApprovals = companyRuns.filter(
-    (r) => r.status === "pending_approval",
-  ).length;
-  const pendingReplies = companyThreads.filter(
-    (t) => t.status === "pending_approval",
-  ).length;
+export default function AmaizeAgentLayerPage() {
+  const [images, setImages] = useState<UploadedImage[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [agentStates, setAgentStates] =
+    useState<Record<AgentId, AgentRunState>>(INITIAL_STATES);
+  const [selectedAgent, setSelectedAgent] = useState<AgentId>("content");
+  const [isOrchestrating, setIsOrchestrating] = useState(false);
+  const [allDone, setAllDone] = useState(false);
+  const [output, setOutput] = useState<AutonomousOutput | null>(null);
 
-  const agentIconMap = {
-    content: FiEdit3,
-    creative: FiVideo,
-    publishing: FiSend,
-    engage: FiMessageSquare,
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    const added = files.slice(0, 4).map((file, idx) => ({
+      id: `${Date.now()}-${idx}`,
+      name: file.name,
+      url: URL.createObjectURL(file),
+    }));
+    setImages((prev) => [...prev, ...added].slice(0, 4));
   };
 
+  const removeImage = (id: string) => {
+    setImages((prev) => prev.filter((img) => img.id !== id));
+  };
+
+  const handleReset = () => {
+    setIsOrchestrating(false);
+    setAllDone(false);
+    setOutput(null);
+    setAgentStates(INITIAL_STATES);
+    setSelectedAgent("content");
+  };
+
+  const handleLaunchAgents = async () => {
+    const brief =
+      prompt.trim() ||
+      "Showcase how amAIze connects students, universities, and industry with verified proof of skill.";
+
+    setIsOrchestrating(true);
+    setAllDone(false);
+    setOutput(null);
+    setAgentStates(INITIAL_STATES);
+
+    const sequence: AgentId[] = [
+      "brand",
+      "content",
+      "video",
+      "scheduler",
+      "publisher",
+      "engage",
+    ];
+
+    for (const id of sequence) {
+      setSelectedAgent(id);
+      setAgentStates((prev) => ({ ...prev, [id]: "active" }));
+      await new Promise((r) => setTimeout(r, 650));
+      setAgentStates((prev) => ({ ...prev, [id]: "done" }));
+    }
+
+    const shortTopic = brief.split(/[.:]/)[0].trim().slice(0, 62);
+    setOutput({
+      brandVoiceSummary:
+        "amAIze Voice Applied · Energetic, proof-driven, student & industry clear.",
+      title: `${shortTopic} | amAIze`,
+      script: `[0:00–0:06 Hook] ${shortTopic} — without the guesswork.\n[0:06–0:26 Visuals] Combining ${images.length > 0 ? `${images.length} uploaded visual(s)` : "amAIze UI showcase"} with dynamic motion captions & voiceover.\n[0:26–0:36 CTA] Explore the amAIze ecosystem today.`,
+      caption: `${brief}\n\nBuilt autonomously by the amAIze AI Agent Layer.\n#amAIze #ProofOfSkill #EdTech #FutureOfWork`,
+      tags: ["amAIze", "ProofOfSkill", "CampusHiring", "EdTechIndia", "IndustryConnect"],
+      videoDuration: "0:36",
+      videoFormat: "16:9 YouTube + 9:16 Reel",
+      scheduledSlot: "Today, 6:30 PM IST (AI Selected Peak Slot)",
+      platforms: ["YouTube", "Instagram", "LinkedIn"],
+      sampleReply: {
+        viewer: "Aarav Sharma",
+        comment: "How can our college join this?",
+        aiReply:
+          "Hi Aarav! Universities can onboard directly via the amAIze University portal — we've sent your request to our onboarding guide.",
+      },
+    });
+
+    setIsOrchestrating(false);
+    setAllDone(true);
+    setSelectedAgent("video");
+  };
+
+  const activeMeta =
+    ORCHESTRATION_AGENTS.find((a) => a.id === selectedAgent) ||
+    ORCHESTRATION_AGENTS[0];
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
-      {/* Top Hero / Header */}
-      <div className="panel rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="eyebrow">amAIze · AI Native Agent Layer</span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              4 Agents Ready
-            </span>
-          </div>
-          <h1 className="display text-2xl md:text-3xl font-bold text-slate-900 dark:text-white">
-            {activeCompany.name} — Social Media Agent Team
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-[#9fb3c8] max-w-2xl">
-            Give product, machine, or campaign inputs once. Your brand-trained AI agents write
-            scripts, generate videos, schedule posts, and draft replies — you simply check &amp; approve.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <Link
-            href="/brands"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 text-sm font-semibold text-slate-700 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-          >
-            <FiLayers className="h-4 w-4 text-[#00c2a8]" /> Edit Brand Brain
-          </Link>
-          <Link
-            href="/studio"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#e8b84b] hover:bg-[#d9a93c] text-[#061327] text-sm font-extrabold shadow-lg shadow-[#e8b84b]/20 transition-all"
-          >
-            <FiPlay className="h-4 w-4" /> Run AI Studio
-          </Link>
-        </div>
+    <div className="min-h-screen bg-[#061327] text-white flex flex-col relative overflow-hidden">
+      {/* Subtle amAIze Background Gradients */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <div className="absolute -top-32 left-1/4 h-96 w-96 rounded-full bg-[#e8b84b]/10 blur-3xl" />
+        <div className="absolute bottom-0 right-1/4 h-96 w-96 rounded-full bg-[#00c2a8]/10 blur-3xl" />
       </div>
 
-      {/* Quick KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="panel rounded-2xl p-4">
-          <div className="text-xs font-semibold text-slate-500 dark:text-[#9fb3c8]">
-            Products / Inputs
-          </div>
-          <div className="display text-2xl font-bold mt-1 text-slate-900 dark:text-white">
-            {activeCompany.assets.length}
-          </div>
-          <div className="text-[11px] text-[#00c2a8] font-medium mt-0.5">
-            In Brand Knowledge Layer
-          </div>
-        </div>
-        <div className="panel rounded-2xl p-4">
-          <div className="text-xs font-semibold text-slate-500 dark:text-[#9fb3c8]">
-            Connected Channels
-          </div>
-          <div className="display text-2xl font-bold mt-1 text-slate-900 dark:text-white">
-            {activeCompany.channels.filter((c) => c.connected).length} /{" "}
-            {activeCompany.channels.length}
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            {activeCompany.channels.map((ch) => (
-              <span
-                key={ch.platform}
-                className={ch.connected ? "opacity-100" : "opacity-30"}
-                title={`${ch.platform}: ${ch.handle}`}
-              >
-                {CHANNEL_ICON[ch.platform]}
-              </span>
-            ))}
-          </div>
-        </div>
-        <Link href="/approvals" className="panel rounded-2xl p-4 hover:border-[#e8b84b]/50 transition-colors">
-          <div className="text-xs font-semibold text-slate-500 dark:text-[#9fb3c8]">
-            Awaiting Approval
-          </div>
-          <div className="display text-2xl font-bold mt-1 text-[#d49d20] dark:text-[#e8b84b]">
-            {pendingApprovals}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-[#9fb3c8] mt-0.5 flex items-center gap-1">
-            Check &amp; approve videos <FiArrowRight className="h-3 w-3" />
-          </div>
-        </Link>
-        <Link href="/engage" className="panel rounded-2xl p-4 hover:border-[#00c2a8]/50 transition-colors">
-          <div className="text-xs font-semibold text-slate-500 dark:text-[#9fb3c8]">
-            AI Reply Drafts
-          </div>
-          <div className="display text-2xl font-bold mt-1 text-[#00a38d] dark:text-[#00c2a8]">
-            {pendingReplies}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-[#9fb3c8] mt-0.5 flex items-center gap-1">
-            Review &amp; send replies <FiArrowRight className="h-3 w-3" />
-          </div>
-        </Link>
-      </div>
-
-      {/* Main 2-Column Orchestration Board (Inspired by the Reference Architecture) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* LEFT COLUMN: Input + Brand Knowledge + Orchestrator */}
-        <div className="lg:col-span-5 space-y-5">
-          {/* Input Trigger Block */}
-          <div className="panel rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="eyebrow">01 · Company Input</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-[#9fb3c8]">
-                Direct Brief &amp; Product Photo
-              </span>
+      {/* Minimal Top Bar */}
+      <header className="relative z-10 border-b border-white/10 bg-[#061327]/80 backdrop-blur-md">
+        <div className="max-w-[1440px] mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-xl bg-[#0b1f3a] border border-white/15 p-1 flex items-center justify-center">
+              <img
+                src="/icon.png"
+                alt="amAIze"
+                className="h-full w-full object-contain"
+              />
             </div>
-            <h2 className="display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FiUpload className="text-[#e8b84b]" /> Product / Campaign Trigger
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-[#9fb3c8] leading-relaxed">
-              Instead of noisy external trend scraping, start directly from{" "}
-              <strong className="text-slate-900 dark:text-white">{activeCompany.name}</strong>&apos;s
-              real products, machines, specs, or campaign briefs.
-            </p>
-            <div className="space-y-2 pt-1">
-              {activeCompany.assets.slice(0, 2).map((asset) => (
-                <div
-                  key={asset.id}
-                  className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {asset.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#9fb3c8] truncate">
-                      {asset.category} · {asset.specs}
-                    </div>
-                  </div>
-                  <Link
-                    href={`/studio?asset=${encodeURIComponent(asset.id)}`}
-                    className="shrink-0 px-2.5 py-1 rounded-lg bg-[#0b1f3a] dark:bg-white/10 text-white text-[11px] font-bold hover:opacity-90"
-                  >
-                    Use
-                  </Link>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Knowledge Layer / Brand Voice */}
-          <div className="panel rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="eyebrow">02 · Knowledge Layer</span>
-              <Link
-                href="/brands"
-                className="text-xs font-semibold text-[#c79522] dark:text-[#e8b84b] hover:underline"
-              >
-                Configure →
-              </Link>
-            </div>
-            <h2 className="display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FiDatabase className="text-[#00c2a8]" /> Brand Voice &amp; Memory
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-[#9fb3c8] italic border-l-2 border-[#00c2a8] pl-3 py-0.5">
-              &ldquo;{activeCompany.brandVoice}&rdquo;
-            </p>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#00c2a8]/15 text-[#008d7a] dark:text-[#00c2a8]">
-                Lang: {activeCompany.language}
-              </span>
-              {activeCompany.bannedPhrases.map((phrase) => (
-                <span
-                  key={phrase}
-                  className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-red-500/10 text-red-600 dark:text-red-400"
-                >
-                  Avoid: {phrase}
+            <div>
+              <div className="display text-base font-extrabold tracking-tight text-white leading-none">
+                amAIze{" "}
+                <span className="text-[#e8b84b] font-bold">
+                  AI Agent Layer
                 </span>
-              ))}
+              </div>
+              <div className="text-[11px] text-[#9fb3c8] mt-0.5">
+                Multi-Agent Autonomous Social Orchestration
+              </div>
             </div>
           </div>
 
-          {/* Central Orchestrator + Approval Gate */}
-          <div className="panel rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="eyebrow">03 · Orchestration</span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00c2a8]">
-                <FiShield className="h-3.5 w-3.5" /> Guarded Pipeline
-              </span>
-            </div>
-            <h2 className="display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FiCpu className="text-[#e8b84b]" /> Central Agent Orchestrator
-            </h2>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-              {["Input", "Brand Brain", "Script", "AI Video", "Check & Approve", "Publish"].map(
-                (step, idx, arr) => (
-                  <span key={step} className="inline-flex items-center gap-1.5">
-                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white">
-                      {step}
-                    </span>
-                    {idx < arr.length - 1 && (
-                      <span className="text-slate-400 dark:text-[#9fb3c8]">→</span>
-                    )}
-                  </span>
-                ),
-              )}
-            </div>
-
-            <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white">
-                  Human Check &amp; Approve Gate
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-[#9fb3c8]">
-                  Require manual approval before publishing videos or sending replies
-                </div>
-              </div>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-[#0b1f3a] border border-white/15 text-[#00c2a8]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isOrchestrating
+                    ? "bg-[#e8b84b] animate-ping"
+                    : "bg-[#00c2a8]"
+                }`}
+              />
+              {isOrchestrating ? "Agents Running" : "6 Agents Connected"}
+            </span>
+            {(allDone || prompt || images.length > 0) && (
               <button
                 type="button"
-                onClick={() =>
-                  updateCompany(activeCompany.id, {
-                    approvalRequired: !activeCompany.approvalRequired,
-                  })
-                }
-                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                  activeCompany.approvalRequired
-                    ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30"
-                    : "bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300"
-                }`}
+                onClick={handleReset}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-[#9fb3c8] hover:text-white hover:bg-white/5 transition-colors"
               >
-                {activeCompany.approvalRequired ? "Approval ON" : "Auto-Pilot"}
+                <FiRotateCcw className="h-3.5 w-3.5" /> Reset
               </button>
-            </div>
+            )}
           </div>
         </div>
+      </header>
 
-        {/* RIGHT COLUMN: 4 AI Agent Departments */}
-        <div className="lg:col-span-7 space-y-5">
-          <div className="panel rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="eyebrow">04 · AI Agent Departments</span>
-                <h2 className="display text-xl font-bold text-slate-900 dark:text-white mt-0.5">
-                  Creative · Publishing · Engage Team
-                </h2>
-              </div>
-              <Link
-                href="/studio"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c79522] dark:text-[#e8b84b] hover:underline"
-              >
-                <FiSliders className="h-3.5 w-3.5" /> Open Studio
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {agents.map((agent) => {
-                const Icon = agentIconMap[agent.id];
-                const targetHref =
-                  agent.id === "engage"
-                    ? "/engage"
-                    : agent.id === "publishing"
-                      ? "/approvals"
-                      : "/studio";
-
-                return (
-                  <div
-                    key={agent.id}
-                    className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all ${
-                      agent.active
-                        ? "border-slate-200 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.04]"
-                        : "border-slate-200/60 dark:border-white/5 bg-slate-100/50 dark:bg-white/[0.01] opacity-65"
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-9 w-9 rounded-xl bg-[#0b1f3a] dark:bg-[#e8b84b]/15 text-[#e8b84b] flex items-center justify-center shrink-0">
-                            <Icon className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#00a38d] dark:text-[#00c2a8]">
-                              {agent.department}
-                            </div>
-                            <h3 className="display text-sm font-bold text-slate-900 dark:text-white">
-                              {agent.name}
-                            </h3>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleAgent(agent.id)}
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            agent.active
-                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400"
-                              : "bg-slate-200 dark:bg-white/10 text-slate-500"
-                          }`}
-                        >
-                          {agent.active ? "Active" : "Paused"}
-                        </button>
-                      </div>
-
-                      <p className="text-xs text-slate-600 dark:text-[#9fb3c8] leading-relaxed">
-                        {agent.description}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px]">
-                      <span className="text-slate-500 dark:text-[#9fb3c8] font-medium">
-                        {agent.tasksCompleted} runs completed
-                      </span>
-                      <Link
-                        href={targetHref}
-                        className="font-bold text-slate-900 dark:text-[#e8b84b] hover:underline flex items-center gap-1"
-                      >
-                        Open <FiArrowRight className="h-3 w-3" />
-                      </Link>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+      {/* Main 3-Zone Command Screen */}
+      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        {/* ZONE 1 (LEFT): One-Time Human Input */}
+        <section className="lg:col-span-3 panel rounded-2xl p-5 space-y-4">
+          <div>
+            <span className="eyebrow">Step 1 · Human Input Only</span>
+            <h1 className="display text-lg font-bold text-white mt-1">
+              Drop Images &amp; Short Text
+            </h1>
+            <p className="text-xs text-[#9fb3c8] mt-1">
+              Give raw media + brief once. Agents handle content, video, scheduling, publishing, and replies.
+            </p>
           </div>
 
-          {/* Recent Agent Outputs for Active Company */}
-          <div className="panel rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <FiZap className="text-[#e8b84b]" /> Recent Runs — {activeCompany.name}
-              </h2>
-              <Link
-                href="/approvals"
-                className="text-xs font-bold text-blue-600 dark:text-[#00c2a8] hover:underline"
-              >
-                View Queue →
-              </Link>
-            </div>
+          {/* Image Drop Zone */}
+          <div className="space-y-2">
+            <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/20 bg-white/[0.02] hover:border-[#e8b84b]/60 p-4 cursor-pointer transition-colors text-center">
+              <FiUpload className="h-5 w-5 text-[#e8b84b]" />
+              <span className="text-xs font-semibold text-white">
+                Add Images / Product Visuals
+              </span>
+              <span className="text-[10px] text-[#9fb3c8]">
+                Up to 4 images (PNG, JPG)
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleImageUpload}
+                className="hidden"
+              />
+            </label>
 
-            {companyRuns.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 p-6 text-center text-xs text-slate-500 dark:text-[#9fb3c8]">
-                No agent runs yet for {activeCompany.name}. Open{" "}
-                <Link href="/studio" className="text-[#e8b84b] font-bold underline">
-                  AI Video Studio
-                </Link>{" "}
-                to generate the first video &amp; post.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {companyRuns.slice(0, 3).map((run) => (
+            {images.length > 0 && (
+              <div className="grid grid-cols-4 gap-2">
+                {images.map((img) => (
                   <div
-                    key={run.id}
-                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    key={img.id}
+                    className="relative aspect-square rounded-lg overflow-hidden border border-white/15 bg-black/40"
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                          {run.title}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            run.status === "published"
-                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400"
-                              : run.status === "scheduled"
-                                ? "bg-indigo-500/20 text-indigo-700 dark:text-indigo-300"
-                                : run.status === "rejected"
-                                  ? "bg-red-500/20 text-red-600 dark:text-red-400"
-                                  : "bg-amber-500/20 text-amber-700 dark:text-[#e8b84b]"
-                          }`}
-                        >
-                          {run.status.replace("_", " ")}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-[#9fb3c8]">
-                        <span className="flex items-center gap-1">
-                          <FiClock className="h-3 w-3" /> {run.scheduledAt}
-                        </span>
-                        <span>{run.videoFormat} ({run.videoDuration})</span>
-                        <span className="inline-flex items-center gap-1.5">
-                          {run.platforms.map((p) => (
-                            <span key={p}>{CHANNEL_ICON[p]}</span>
-                          ))}
-                        </span>
-                      </div>
-                    </div>
-
-                    <Link
-                      href="/approvals"
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 text-xs font-bold text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10"
+                    <img
+                      src={img.url}
+                      alt={img.name}
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeImage(img.id)}
+                      className="absolute top-0.5 right-0.5 h-4 w-4 rounded-full bg-black/70 text-white flex items-center justify-center"
+                      aria-label="Remove image"
                     >
-                      {run.status === "pending_approval" ? (
-                        <>
-                          <FiCheckSquare className="h-3.5 w-3.5 text-[#e8b84b]" /> Check &amp; Approve
-                        </>
-                      ) : (
-                        <>
-                          <FiCheckCircle className="h-3.5 w-3.5 text-emerald-500" /> Inspect
-                        </>
-                      )}
-                    </Link>
+                      <FiX className="h-2.5 w-2.5" />
+                    </button>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </div>
-      </div>
+
+          {/* Short Text Prompt */}
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#9fb3c8]">
+              Short Brief
+            </label>
+            <textarea
+              rows={3}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="e.g. Highlight how amAIze connects students & industry with verified proof..."
+              className="w-full rounded-xl border border-white/15 bg-[#061327] p-3 text-xs text-white placeholder:text-slate-500 outline-none focus:ring-2 focus:ring-[#e8b84b]/40"
+            />
+          </div>
+
+          {/* Quick Sample Prompts */}
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#9fb3c8]">
+              Quick Try
+            </span>
+            <div className="flex flex-col gap-1.5">
+              {QUICK_PROMPTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setPrompt(q)}
+                  className="text-left text-[11px] text-[#9fb3c8] hover:text-white bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 rounded-lg px-2.5 py-1.5 transition-colors line-clamp-1"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Single Autonomous Launch Button */}
+          <button
+            type="button"
+            onClick={handleLaunchAgents}
+            disabled={isOrchestrating}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#e8b84b] hover:bg-[#d9a93c] text-[#061327] py-3 px-4 text-sm font-extrabold shadow-lg shadow-[#e8b84b]/20 disabled:opacity-60 transition-all cursor-pointer"
+          >
+            {isOrchestrating ? (
+              <>
+                <FiLoader className="h-4 w-4 animate-spin" /> Agents Orchestrating...
+              </>
+            ) : (
+              <>
+                <FiZap className="h-4 w-4" /> Launch AI Agents
+              </>
+            )}
+          </button>
+        </section>
+
+        {/* ZONE 2 (CENTER): Radial Multi-Agent Orchestrator */}
+        <section className="lg:col-span-5 flex flex-col items-center justify-center">
+          <OrchestratorHub
+            states={agentStates}
+            selectedAgent={selectedAgent}
+            onSelectAgent={setSelectedAgent}
+            isOrchestrating={isOrchestrating}
+            allDone={allDone}
+          />
+        </section>
+
+        {/* ZONE 3 (RIGHT): Autonomous Agent Output Inspector */}
+        <section className="lg:col-span-4 panel rounded-2xl p-5 space-y-4 min-h-[460px] flex flex-col">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div>
+              <span className="eyebrow">Autonomous Layer Output</span>
+              <h2 className="display text-lg font-bold text-white mt-0.5">
+                {activeMeta.title}
+              </h2>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                agentStates[selectedAgent] === "done"
+                  ? "bg-emerald-500/20 text-emerald-400"
+                  : agentStates[selectedAgent] === "active"
+                    ? "bg-[#e8b84b]/20 text-[#e8b84b]"
+                    : "bg-white/10 text-[#9fb3c8]"
+              }`}
+            >
+              {agentStates[selectedAgent]}
+            </span>
+          </div>
+
+          {!output ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center px-4 space-y-3">
+              <div className="h-12 w-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-[#e8b84b]">
+                {isOrchestrating ? (
+                  <FiLoader className="h-6 w-6 animate-spin" />
+                ) : (
+                  <FiFilm className="h-6 w-6" />
+                )}
+              </div>
+              <div className="display text-sm font-bold text-white">
+                {isOrchestrating
+                  ? `Running ${activeMeta.title}...`
+                  : "Click 'Launch AI Agents' to Start"}
+              </div>
+              <p className="text-xs text-[#9fb3c8] max-w-xs">
+                Click any agent around the orchestrator ring to inspect what it autonomously creates and publishes.
+              </p>
+
+              {/* Agent Status Checklist */}
+              <div className="w-full space-y-1.5 pt-2 text-left">
+                {ORCHESTRATION_AGENTS.map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/5"
+                  >
+                    <span className="text-slate-200 font-medium">{a.title}</span>
+                    <span
+                      className={
+                        agentStates[a.id] === "done"
+                          ? "text-emerald-400 font-bold"
+                          : agentStates[a.id] === "active"
+                            ? "text-[#e8b84b] font-bold"
+                            : "text-slate-500"
+                      }
+                    >
+                      {agentStates[a.id] === "done"
+                        ? "Done"
+                        : agentStates[a.id] === "active"
+                          ? "Working..."
+                          : "Waiting"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 space-y-3 overflow-y-auto">
+              {/* Auto-Generated Video Preview Card */}
+              <div className="rounded-xl border border-white/15 bg-[#040d1c] p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-[#00c2a8] font-bold">
+                  <span className="flex items-center gap-1.5">
+                    <FiFilm /> AI Generated Video ({output.videoDuration})
+                  </span>
+                  <span>{output.videoFormat}</span>
+                </div>
+                <div className="aspect-video rounded-lg bg-[#0b1f3a] border border-white/10 relative overflow-hidden flex items-center justify-center">
+                  {images[0] ? (
+                    <img
+                      src={images[0].url}
+                      alt="Video source"
+                      className="h-full w-full object-cover opacity-75"
+                    />
+                  ) : (
+                    <FiImage className="h-8 w-8 text-[#e8b84b]/60" />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex flex-col justify-between p-3">
+                    <span className="self-start px-2 py-0.5 rounded bg-[#e8b84b] text-[#061327] text-[9px] font-black uppercase">
+                      amAIze AI Video
+                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white line-clamp-1">
+                        {output.title}
+                      </span>
+                      <span className="h-8 w-8 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
+                        <FiPlay className="h-3.5 w-3.5 text-white ml-0.5" />
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Agent-Specific Detail View */}
+              {selectedAgent === "brand" && (
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 text-xs space-y-1.5">
+                  <div className="font-bold text-[#38bdf8]">Brand Memory Applied</div>
+                  <p className="text-[#9fb3c8]">{output.brandVoiceSummary}</p>
+                </div>
+              )}
+
+              {(selectedAgent === "content" || selectedAgent === "video") && (
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 text-xs space-y-2">
+                  <div className="font-bold text-[#e8b84b]">
+                    Script, Caption &amp; SEO Tags
+                  </div>
+                  <p className="text-slate-200 whitespace-pre-line">{output.script}</p>
+                  <p className="text-[#9fb3c8] border-t border-white/10 pt-2">
+                    {output.caption}
+                  </p>
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {output.tags.map((t) => (
+                      <span
+                        key={t}
+                        className="px-2 py-0.5 rounded bg-white/10 text-[10px] text-[#9fb3c8]"
+                      >
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(selectedAgent === "scheduler" || selectedAgent === "publisher") && (
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 text-xs space-y-2.5">
+                  <div className="font-bold text-[#00c2a8]">
+                    Autonomous Schedule &amp; Distribution
+                  </div>
+                  <div className="text-white font-semibold">
+                    Slot: {output.scheduledSlot}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {output.platforms.map((p) => (
+                      <span
+                        key={p}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 font-semibold"
+                      >
+                        {p === "YouTube" && <FaYoutube className="text-red-400" />}
+                        {p === "Instagram" && <FaInstagram className="text-pink-400" />}
+                        {p === "LinkedIn" && <FaLinkedin className="text-blue-400" />}
+                        {p} · Queued
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedAgent === "engage" && (
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 text-xs space-y-2">
+                  <div className="font-bold text-emerald-400">
+                    24/7 Autonomous Comment Reply
+                  </div>
+                  <div className="text-[#9fb3c8]">
+                    <strong className="text-white">{output.sampleReply.viewer}:</strong>{" "}
+                    &ldquo;{output.sampleReply.comment}&rdquo;
+                  </div>
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-emerald-200">
+                    <strong>AI Reply:</strong> {output.sampleReply.aiReply}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3 text-xs text-emerald-300 flex items-center gap-2 font-semibold">
+                <FiCheckCircle className="h-4 w-4 shrink-0" />
+                All 6 amAIze agents completed automatically. Click any agent node to inspect.
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
     </div>
   );
 }
