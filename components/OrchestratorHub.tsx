@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
+  FiAlertCircle,
   FiCheck,
   FiClock,
+  FiCpu,
   FiDatabase,
   FiEdit3,
   FiMessageCircle,
@@ -20,59 +22,21 @@ export type AgentId =
   | "publisher"
   | "engage";
 
-export type AgentRunState = "idle" | "active" | "done";
+export type AgentStatus = "Idle" | "Working" | "Done" | "Failed";
 
-export interface AgentNodeMeta {
+export interface AgentMeta {
   id: AgentId;
-  title: string;
-  role: string;
+  name: string;
   angleDeg: number;
-  accent: string;
 }
 
-export const ORCHESTRATION_AGENTS: AgentNodeMeta[] = [
-  {
-    id: "brand",
-    title: "Brand Voice Agent",
-    role: "amAIze Memory",
-    angleDeg: -90,
-    accent: "#38BDF8",
-  },
-  {
-    id: "content",
-    title: "Content Agent",
-    role: "Script · Title · Tags",
-    angleDeg: -30,
-    accent: "#E8B84B",
-  },
-  {
-    id: "video",
-    title: "Video Agent",
-    role: "AI Video & Visuals",
-    angleDeg: 30,
-    accent: "#A855F7",
-  },
-  {
-    id: "scheduler",
-    title: "Scheduler Agent",
-    role: "Auto Best Slot",
-    angleDeg: 90,
-    accent: "#00C2A8",
-  },
-  {
-    id: "publisher",
-    title: "Publisher Agent",
-    role: "YT · IG · LinkedIn",
-    angleDeg: 150,
-    accent: "#F97316",
-  },
-  {
-    id: "engage",
-    title: "Engage Agent",
-    role: "24/7 Auto-Replies",
-    angleDeg: 210,
-    accent: "#22C55E",
-  },
+export const AGENTS: AgentMeta[] = [
+  { id: "brand", name: "Brand Voice", angleDeg: -90 },
+  { id: "content", name: "Content", angleDeg: -30 },
+  { id: "video", name: "Video", angleDeg: 30 },
+  { id: "scheduler", name: "Scheduler", angleDeg: 90 },
+  { id: "publisher", name: "Publisher", angleDeg: 150 },
+  { id: "engage", name: "Engage", angleDeg: 210 },
 ];
 
 const AGENT_ICONS: Record<AgentId, React.ComponentType<{ className?: string }>> = {
@@ -85,232 +49,280 @@ const AGENT_ICONS: Record<AgentId, React.ComponentType<{ className?: string }>> 
 };
 
 interface Props {
-  states: Record<AgentId, AgentRunState>;
-  selectedAgent: AgentId;
+  statuses: Record<AgentId, AgentStatus>;
+  selectedAgent: AgentId | null;
   onSelectAgent: (id: AgentId) => void;
-  isOrchestrating: boolean;
-  allDone: boolean;
+  isRunning: boolean;
+  progressPct: number;
 }
 
 export default function OrchestratorHub({
-  states,
+  statuses,
   selectedAgent,
   onSelectAgent,
-  isOrchestrating,
-  allDone,
+  isRunning,
+  progressPct,
 }: Props) {
+  const prefersReducedMotion = useReducedMotion();
   const cx = 260;
   const cy = 260;
-  const radius = 176;
+  const radius = 178;
+  const ringCircumference = 2 * Math.PI * 66;
+  const ringOffset = ringCircumference * (1 - progressPct / 100);
 
   return (
-    <div className="relative w-full max-w-[540px] aspect-square mx-auto select-none flex items-center justify-center">
-      {/* Ambient Radial Glow */}
+    <div className="relative w-full max-w-[520px] aspect-square mx-auto select-none flex items-center justify-center">
+      {/* Holographic Aura */}
       <div
-        className={`pointer-events-none absolute inset-12 rounded-full blur-3xl transition-opacity duration-700 ${
-          isOrchestrating
-            ? "bg-[#e8b84b]/20 opacity-100"
-            : allDone
-              ? "bg-[#00c2a8]/15 opacity-90"
-              : "bg-[#38bdf8]/10 opacity-70"
-        }`}
+        className="pointer-events-none absolute inset-12 rounded-full blur-3xl transition-opacity duration-500"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(63,224,232,0.22) 0%, rgba(53,220,198,0.08) 55%, transparent 75%)",
+          opacity: isRunning ? 1 : 0.65,
+        }}
       />
 
-      {/* SVG Orbital Rings & Curved Energy Connectors */}
+      {/* SVG Orbital Grid & Flowing Particle Connectors */}
       <svg
         viewBox="0 0 520 520"
         className="absolute inset-0 w-full h-full pointer-events-none"
       >
         <defs>
-          <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#E8B84B" stopOpacity="0.32" />
-            <stop offset="60%" stopColor="#00C2A8" stopOpacity="0.12" />
-            <stop offset="100%" stopColor="#061327" stopOpacity="0" />
-          </radialGradient>
+          <filter id="cyanGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="3.5" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
         </defs>
 
-        <circle cx={cx} cy={cy} r={240} fill="url(#coreGlow)" />
-
-        {/* Outer dashed & solid rings inspired by radial Mother AI view */}
         <circle
           cx={cx}
           cy={cy}
           r={228}
           fill="none"
-          stroke="rgba(232,184,75,0.22)"
+          stroke="rgba(63,224,232,0.16)"
           strokeWidth="1"
-          strokeDasharray="4 6"
+          strokeDasharray="4 7"
         />
         <circle
           cx={cx}
           cy={cy}
-          r={176}
+          r={radius}
           fill="none"
-          stroke="rgba(56,189,248,0.18)"
-          strokeWidth="1.2"
+          stroke="rgba(63,224,232,0.24)"
+          strokeWidth="1.25"
         />
         <circle
           cx={cx}
           cy={cy}
-          r={106}
+          r={104}
           fill="none"
-          stroke="rgba(0,194,168,0.2)"
+          stroke="rgba(53,220,198,0.18)"
           strokeWidth="1"
           strokeDasharray="3 5"
         />
 
-        {/* Curved Connector Paths from Center Core to Each Agent */}
-        {ORCHESTRATION_AGENTS.map((agent) => {
+        {AGENTS.map((agent) => {
           const rad = (agent.angleDeg * Math.PI) / 180;
           const x2 = cx + radius * Math.cos(rad);
           const y2 = cy + radius * Math.sin(rad);
+          const midX = (cx + x2) / 2 + Math.sin(rad) * 16;
+          const midY = (cy + y2) / 2 - Math.cos(rad) * 16;
+          const pathD = `M ${cx} ${cy} Q ${midX} ${midY} ${x2} ${y2}`;
 
-          // Slight perpendicular curve offset for organic neural feel
-          const midX = (cx + x2) / 2 + Math.sin(rad) * 18;
-          const midY = (cy + y2) / 2 - Math.cos(rad) * 18;
-          const d = `M ${cx} ${cy} Q ${midX} ${midY} ${x2} ${y2}`;
-
-          const st = states[agent.id];
-          const isActive = st === "active";
-          const isDone = st === "done";
+          const st = statuses[agent.id];
+          const strokeColor =
+            st === "Working"
+              ? "#3fe0e8"
+              : st === "Done"
+                ? "#2fc04a"
+                : st === "Failed"
+                  ? "#d6336c"
+                  : "rgba(143,180,196,0.25)";
 
           return (
             <g key={agent.id}>
               <path
-                d={d}
+                d={pathD}
                 fill="none"
-                stroke={
-                  isActive
-                    ? agent.accent
-                    : isDone
-                      ? "rgba(0, 194, 168, 0.55)"
-                      : "rgba(159, 179, 200, 0.22)"
+                stroke={strokeColor}
+                strokeWidth={st === "Working" ? 2.4 : st === "Done" ? 1.8 : 1.2}
+                strokeDasharray={st === "Working" ? "6 4" : undefined}
+                className={
+                  st === "Working" && !prefersReducedMotion
+                    ? "cortex-dash-flow"
+                    : undefined
                 }
-                strokeWidth={isActive ? 2.5 : isDone ? 1.8 : 1.2}
-                strokeDasharray={isActive ? "6 4" : undefined}
+                filter={st === "Working" ? "url(#cyanGlow)" : undefined}
               />
-              {isActive && (
-                <circle r="4.5" fill={agent.accent}>
-                  <animateMotion dur="1.1s" repeatCount="indefinite" path={d} />
-                </circle>
+
+              {st === "Working" && !prefersReducedMotion && (
+                <>
+                  <circle r="4" fill="#ffffff" filter="url(#cyanGlow)">
+                    <animateMotion
+                      dur="0.95s"
+                      repeatCount="indefinite"
+                      path={pathD}
+                    />
+                  </circle>
+                  <circle r="3" fill="#3fe0e8">
+                    <animateMotion
+                      dur="0.95s"
+                      begin="0.45s"
+                      repeatCount="indefinite"
+                      path={pathD}
+                    />
+                  </circle>
+                </>
               )}
             </g>
           );
         })}
       </svg>
 
-      {/* Center Hub: amAIze Orchestrator ("Mother AI") */}
+      {/* Center Hub: Orchestrator */}
       <motion.div
         animate={
-          isOrchestrating
-            ? { scale: [1, 1.04, 1] }
-            : { scale: 1 }
+          !prefersReducedMotion
+            ? {
+                scale: isRunning ? [1, 1.04, 1] : [1, 1.015, 1],
+              }
+            : undefined
         }
-        transition={{ duration: 1.8, repeat: isOrchestrating ? Infinity : 0 }}
-        className="relative z-10 h-36 w-36 sm:h-40 sm:w-40 rounded-full bg-gradient-to-b from-[#0f294d] to-[#061327] border border-[#e8b84b]/50 shadow-[0_0_45px_rgba(232,184,75,0.22)] flex flex-col items-center justify-center text-center p-3"
+        transition={{
+          duration: isRunning ? 1.4 : 3.2,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
+        className="relative z-10 h-36 w-36 rounded-full bg-gradient-to-b from-[#081c2c] to-[#030e18] border-2 border-[#3fe0e8]/60 shadow-[0_0_32px_rgba(63,224,232,0.28)] flex flex-col items-center justify-center"
       >
-        <div className="h-9 w-9 rounded-full bg-white/10 border border-white/15 flex items-center justify-center p-1.5 mb-1.5">
-          <img
-            src="/icon.png"
-            alt="amAIze"
-            className="h-full w-full object-contain"
+        <svg
+          viewBox="0 0 144 144"
+          className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+        >
+          <circle
+            cx="72"
+            cy="72"
+            r="66"
+            fill="none"
+            stroke="rgba(63,224,232,0.14)"
+            strokeWidth="3.5"
           />
-        </div>
-        <div className="display text-xs sm:text-sm font-extrabold tracking-wide text-white">
-          amAIze AI
-        </div>
-        <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#e8b84b]">
-          Orchestrator
-        </div>
+          <circle
+            cx="72"
+            cy="72"
+            r="66"
+            fill="none"
+            stroke={progressPct === 100 ? "#9bff7a" : "#3fe0e8"}
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeDasharray={ringCircumference}
+            strokeDashoffset={ringOffset}
+            className="transition-all duration-300"
+          />
+        </svg>
 
-        {/* Mini signal bars */}
-        <div className="flex items-end gap-0.5 h-3 mt-2">
-          {[40, 85, 60, 100, 55, 75].map((h, i) => (
-            <span
-              key={i}
-              style={{ height: isOrchestrating ? `${h}%` : "35%" }}
-              className={`w-1 rounded-full transition-all duration-300 ${
-                isOrchestrating
-                  ? "bg-[#e8b84b] animate-pulse"
-                  : allDone
-                    ? "bg-[#00c2a8]"
-                    : "bg-slate-400/50"
-              }`}
-            />
-          ))}
+        <div className="h-9 w-9 rounded-full bg-[#3fe0e8]/15 border border-[#3fe0e8]/45 flex items-center justify-center text-[#3fe0e8] mb-1">
+          <FiCpu className="h-4 w-4" />
         </div>
-        <div className="mt-1 text-[9px] font-semibold text-[#9fb3c8]">
-          {isOrchestrating
-            ? "ORCHESTRATING..."
-            : allDone
-              ? "PIPELINE COMPLETE"
-              : "READY FOR INPUT"}
-        </div>
+        <span className="hud-font text-xs font-bold tracking-wider text-white uppercase">
+          Orchestrator
+        </span>
+        <span className="hud-font text-[10px] font-semibold text-[#3fe0e8] mt-0.5">
+          {progressPct}%
+        </span>
       </motion.div>
 
       {/* 6 Orbiting Agent Nodes */}
-      {ORCHESTRATION_AGENTS.map((agent) => {
+      {AGENTS.map((agent) => {
         const Icon = AGENT_ICONS[agent.id];
         const rad = (agent.angleDeg * Math.PI) / 180;
         const leftPct = 50 + (radius / 520) * 100 * Math.cos(rad);
         const topPct = 50 + (radius / 520) * 100 * Math.sin(rad);
 
-        const st = states[agent.id];
+        const st = statuses[agent.id];
         const isSelected = selectedAgent === agent.id;
-        const isActive = st === "active";
-        const isDone = st === "done";
+        const isWorking = st === "Working";
+        const isDone = st === "Done";
+        const isFailed = st === "Failed";
+
+        const borderColor = isWorking
+          ? "#3fe0e8"
+          : isFailed
+            ? "#d6336c"
+            : isSelected
+              ? "#ffb84d"
+              : isDone
+                ? "#2fc04a"
+                : "rgba(63,224,232,0.28)";
+
+        const statusColor = isWorking
+          ? "text-[#3fe0e8]"
+          : isDone
+            ? "text-[#9bff7a]"
+            : isFailed
+              ? "text-[#ff6b9d]"
+              : "text-[#8fb4c4]";
 
         return (
-          <button
+          <motion.button
             key={agent.id}
             type="button"
             onClick={() => onSelectAgent(agent.id)}
+            whileHover={!prefersReducedMotion ? { scale: 1.06 } : undefined}
+            whileTap={!prefersReducedMotion ? { scale: 0.97 } : undefined}
             style={{
               left: `${leftPct}%`,
               top: `${topPct}%`,
               transform: "translate(-50%, -50%)",
-              borderColor: isActive
-                ? agent.accent
-                : isSelected
-                  ? "#E8B84B"
-                  : isDone
-                    ? "rgba(0, 194, 168, 0.55)"
-                    : "rgba(255, 255, 255, 0.16)",
+              borderColor,
             }}
-            className={`absolute z-20 w-[104px] sm:w-[116px] rounded-2xl border bg-[#081a33]/95 backdrop-blur-md px-2.5 py-2 text-center transition-all duration-300 cursor-pointer hover:scale-105 ${
-              isActive
-                ? "shadow-[0_0_24px_rgba(232,184,75,0.35)] scale-105"
+            className={`absolute z-20 w-[108px] sm:w-[118px] rounded-2xl border-2 bg-[#081c2c]/95 backdrop-blur-md px-2.5 py-2.5 text-center cursor-pointer transition-shadow duration-200 ${
+              isWorking
+                ? "cortex-glow-active"
                 : isSelected
-                  ? "shadow-[0_0_20px_rgba(232,184,75,0.22)]"
-                  : "shadow-lg"
+                  ? "shadow-[0_0_18px_rgba(255,184,77,0.35)]"
+                  : "shadow-[0_6px_18px_rgba(0,0,0,0.35)]"
             }`}
           >
-            <div className="flex items-center justify-center mb-1 relative">
+            <div className="relative flex items-center justify-center mb-1.5">
               <div
-                style={{
-                  color: agent.accent,
-                  backgroundColor: `${agent.accent}1f`,
-                }}
-                className="h-7 w-7 rounded-full flex items-center justify-center"
+                className={`h-8 w-8 rounded-full flex items-center justify-center border ${
+                  isWorking
+                    ? "bg-[#3fe0e8]/20 border-[#3fe0e8] text-[#3fe0e8]"
+                    : isDone
+                      ? "bg-[#2fc04a]/20 border-[#2fc04a] text-[#9bff7a]"
+                      : isFailed
+                        ? "bg-[#d6336c]/20 border-[#d6336c] text-[#ff6b9d]"
+                        : "bg-[#030e18] border-white/15 text-[#cfe9f3]"
+                }`}
               >
                 <Icon className="h-3.5 w-3.5" />
               </div>
+
               {isDone && (
-                <span className="absolute -top-0.5 right-2 h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                  <FiCheck className="h-2.5 w-2.5" />
+                <span className="absolute -top-0.5 right-2 h-4 w-4 rounded-full bg-gradient-to-b from-[#9bff7a] to-[#2fc04a] text-[#04101c] flex items-center justify-center shadow">
+                  <FiCheck className="h-2.5 w-2.5 stroke-[3]" />
                 </span>
               )}
-              {isActive && (
-                <span className="absolute -top-0.5 right-2 h-2.5 w-2.5 rounded-full bg-[#e8b84b] animate-ping" />
+              {isFailed && (
+                <span className="absolute -top-0.5 right-2 h-4 w-4 rounded-full bg-[#d6336c] text-white flex items-center justify-center">
+                  <FiAlertCircle className="h-2.5 w-2.5" />
+                </span>
               )}
             </div>
-            <div className="display text-[11px] font-bold text-white leading-tight">
-              {agent.title}
+
+            <div className="hud-font text-[11px] font-bold text-white leading-tight truncate">
+              {agent.name}
             </div>
-            <div className="text-[9px] text-[#9fb3c8] leading-tight mt-0.5 truncate">
-              {agent.role}
+            <div
+              className={`hud-font text-[10px] font-bold uppercase tracking-wider mt-0.5 ${statusColor}`}
+            >
+              {st}
             </div>
-          </button>
+          </motion.button>
         );
       })}
     </div>
