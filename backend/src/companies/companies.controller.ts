@@ -12,12 +12,22 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { parseWithZod } from '../common/zod-validation';
+import { AutofillService } from './autofill.service';
 import { DriveImportSchema, UpsertCompanySchema } from './companies.schemas';
 import { CompaniesService, UploadedFilePayload } from './companies.service';
 
 @Controller('companies')
 export class CompaniesController {
-  constructor(private readonly companiesService: CompaniesService) {}
+  constructor(
+    private readonly companiesService: CompaniesService,
+    private readonly autofillService: AutofillService,
+  ) {}
+
+  @Post('autofill')
+  autofill(@Body() body: unknown) {
+    const { website } = (body || {}) as { website?: unknown };
+    return this.autofillService.scan(typeof website === 'string' ? website : '');
+  }
 
   @Get()
   list() {

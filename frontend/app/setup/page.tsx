@@ -16,6 +16,7 @@ import {
   listSocialAccounts,
   uploadCompanyAssets,
   upsertCompanyFromYouConfig,
+  API_BASE_URL,
 } from "@/lib/api";
 import { BLANK_YOU_CONFIG, INITIAL_YOU_CONFIG, YouConfigItem } from "@/components/orbitData";
 
@@ -45,13 +46,13 @@ const FORMAT_OPTIONS = [
   "16:9 YouTube Video",
 ];
 const FREQ_OPTIONS = ["Daily", "3x / week", "5x / week"];
-const VIDEO_GATE_OPTIONS = ["Ask my OK first", "Auto-post (Trusted)"];
-const REPLY_GATE_OPTIONS = ["AI drafts, I approve", "Monitor only"];
+const VIDEO_GATE_OPTIONS = ["Ask my OK first", "Auto after 12h", "Auto-post (Trusted)"];
+const REPLY_GATE_OPTIONS = ["AI drafts, I approve", "Auto-reply safe comments", "Monitor only"];
 const VOICEOVER_OPTIONS = ["AI Voice + Captions", "Text Captions Only"];
 // Visible but NOT wired to the backend yet -> disabled with a "soon" badge.
 const SOON_CHANNELS = ["Facebook"];
 const SOON_FORMATS = ["1:1 Square Post", "16:9 YouTube Video"];
-const SOON_VIDEO_GATE = ["Auto-post (Trusted)"];
+const SOON_VIDEO_GATE: string[] = [];
 const SOON_REPLY_GATE = ["Monitor only"];
 const SOON_VOICEOVER = ["AI Voice + Captions"];
 
@@ -160,6 +161,31 @@ function SetupFormBody({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [scanning, setScanning] = useState(false);
+
+  const handleScan = async () => {
+    setScanning(true);
+    setError("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/autofill`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ website }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.message || "Website scan failed");
+      if (d.name) setBrand(d.name);
+      if (d.industry) setIndustry(d.industry);
+      if (d.about) setAbout(d.about);
+      if (d.usp) setUsp(d.usp);
+      if (d.audience) setAudience(d.audience);
+      if (d.color) setBrandColor(d.color);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Website scan failed");
+    } finally {
+      setScanning(false);
+    }
+  };
   const [savedNotice, setSavedNotice] = useState("");
 
   const toggleArr = (arr: string[], val: string) =>
@@ -391,6 +417,15 @@ function SetupFormBody({
                 onChange={(e) => setWebsite(e.target.value)}
                 placeholder="https://company.com"
               />
+              <button
+                type="button"
+                className="chip"
+                style={{ marginTop: 6 }}
+                disabled={!website.trim() || scanning}
+                onClick={() => void handleScan()}
+              >
+                {scanning ? "Scanning..." : "✨ Auto-fill from website"}
+              </button>
             </div>
             <div>
               <label className="flab">Language</label>
@@ -669,7 +704,6 @@ function SetupFormBody({
                     key={q}
                     label={q}
                     on={freq === q}
-                    soon
                     onClick={() => setFreq(q)}
                   />
                 ))}

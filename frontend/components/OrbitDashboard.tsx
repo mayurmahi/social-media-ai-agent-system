@@ -1181,6 +1181,15 @@ export default function OrbitDashboard() {
               💬 Replies ({pendingEngageCount})
             </Link>
           )}
+          {dbConnected && activeCompanyId && (
+            <Link
+              href={`/inbox?companyId=${encodeURIComponent(activeCompanyId)}`}
+              className="pill eng-pill"
+              style={{ textDecoration: "none" }}
+            >
+              ✅ Inbox
+            </Link>
+          )}
         </div>
       </header>
 

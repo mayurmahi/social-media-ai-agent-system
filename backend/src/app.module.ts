@@ -9,6 +9,8 @@ import { OrchestratorModule } from './orchestrator/orchestrator.module';
 import { PublishingModule } from './publishing/publishing.module';
 import { EngageModule } from './engage/engage.module';
 
+import { AutopilotModule } from './autopilot/autopilot.module';
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -19,6 +21,7 @@ import { EngageModule } from './engage/engage.module';
     OrchestratorModule,
     PublishingModule,
     EngageModule,
+    AutopilotModule,
   ],
   controllers: [AppController],
 })
