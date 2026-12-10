@@ -428,12 +428,19 @@ export class ZernioPublisher extends SocialPublisher {
       mediaItems.push({ type: 'video', url: publicVideoUrl });
     }
 
-    const defaultContent =
+    let defaultContent =
       payload.captions.youtube ||
       payload.captions.instagram ||
       payload.captions.linkedin ||
       payload.topic ||
-      'New post from amAIze Orbit';
+      '';
+    if (!defaultContent) {
+      const company = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { name: true },
+      });
+      defaultContent = `New post from ${company?.name || 'our team'}`;
+    }
 
     const platformsPayload = accounts.map((acc) => {
       const key = acc.platform.toLowerCase();
@@ -452,20 +459,20 @@ export class ZernioPublisher extends SocialPublisher {
         customContent: platformCaption,
         ...(key === 'youtube'
           ? {
-              platformSpecificData: {
-                title: (payload.title || payload.topic || 'Shorts Video').slice(
-                  0,
-                  100,
-                ),
-              },
-            }
+            platformSpecificData: {
+              title: (payload.title || payload.topic || 'Shorts Video').slice(
+                0,
+                100,
+              ),
+            },
+          }
           : {}),
       };
     });
 
     const isScheduled = Boolean(
       payload.scheduledFor &&
-        new Date(payload.scheduledFor).getTime() > Date.now(),
+      new Date(payload.scheduledFor).getTime() > Date.now(),
     );
 
     const response = await this.requestWithBackoff<{
@@ -490,9 +497,9 @@ export class ZernioPublisher extends SocialPublisher {
         platforms: platformsPayload,
         ...(isScheduled
           ? {
-              scheduledFor: payload.scheduledFor,
-              timezone: payload.timezone || 'Asia/Kolkata',
-            }
+            scheduledFor: payload.scheduledFor,
+            timezone: payload.timezone || 'Asia/Kolkata',
+          }
           : { publishNow: true }),
       },
     });
@@ -682,7 +689,10 @@ export class ZernioPublisher extends SocialPublisher {
   ): boolean {
     const secret = this.configService.get<string>('ZERNIO_WEBHOOK_SECRET')?.trim();
     if (!secret) {
-      return true;
+      this.logger.warn(
+        'Webhook rejected: ZERNIO_WEBHOOK_SECRET is not set. Set it in backend/.env to accept webhooks.',
+      );
+      return false;
     }
 
     const bodyStr = Buffer.isBuffer(rawBody)

@@ -252,5 +252,75 @@ export const INITIAL_YOU_CONFIG: YouConfigItem[] = [
   },
 ];
 
+export const BLANK_YOU_CONFIG: YouConfigItem[] = [
+  {
+    key: "brand",
+    title: "Company & Brand Voice",
+    sub: "Company details, audience & speaking style for any brand",
+    defaultSummary: "Company profile & tone",
+    summary: "Company profile & tone",
+    color: "#a78bfa",
+    done: false,
+    data: {
+      brand: "",
+      industry: "",
+      website: "",
+      about: "",
+      audience: "",
+      language: "English",
+      tones: ["Warm", "Confident"],
+      usp: "",
+    },
+  },
+  {
+    key: "media",
+    title: "Brand Kit & Drive Assets",
+    sub: "Google Drive folder link, logo, product photos & clips",
+    defaultSummary: "Drive link, logo & photos",
+    summary: "Drive link, logo & photos",
+    color: "#ff6b9d",
+    done: false,
+    data: {
+      driveLink: "",
+      logoName: "",
+      files: [],
+      brandColor: "#ff6b9d",
+      watermark: true,
+    },
+  },
+  {
+    key: "schedule",
+    title: "Channels & Schedule",
+    sub: "Where & when AI posts your videos (IST)",
+    defaultSummary: "YouTube · 18:00 IST · 9:16",
+    summary: "YouTube · 18:00 IST · 9:16",
+    color: "#ff8a4c",
+    done: false,
+    data: {
+      channels: ["YouTube"],
+      privacy: "Private first",
+      time: "18:00",
+      format: "9:16 Reels / Shorts",
+      freq: "3x / week",
+      cta: "",
+    },
+  },
+  {
+    key: "approval",
+    title: "Approval & Voiceover",
+    sub: "Control what goes public & how AI narrates videos",
+    defaultSummary: "OK before live & replies",
+    summary: "OK before live & replies",
+    color: "#34d399",
+    done: false,
+    data: {
+      videoGate: "Ask my OK first",
+      replyGate: "AI drafts, I approve",
+      voiceover: "AI Voice + Captions",
+      guard: "",
+    },
+  },
+];
+
 export const SETUP_STORAGE_KEY = "amaize_orbit_company_setup_v1";
 export const AUTH_STORAGE_KEY = "amaize_orbit_admin_session_v1";

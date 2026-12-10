@@ -31,7 +31,7 @@ export class SocialController {
     private readonly publisher: SocialPublisher,
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   @Get('accounts')
   listAccounts(@Query('companyId') companyId?: string) {
@@ -89,7 +89,7 @@ export class SocialController {
       qs.set('connected', platform);
     }
 
-    res.redirect(`${frontendBase}/?${qs.toString()}`);
+    res.redirect(`${frontendBase}/setup?${qs.toString()}`);
   }
 
   @Get('usage')
@@ -147,8 +147,8 @@ export class SocialController {
               status: PostStatus.failed,
               error: String(
                 body?.data?.error ||
-                  body?.error ||
-                  'Zernio webhook reported publish failure',
+                body?.error ||
+                'Zernio webhook reported publish failure',
               ),
             },
           });

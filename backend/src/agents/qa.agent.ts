@@ -35,14 +35,27 @@ export class QaAgent {
     const videoReady = Boolean(input.video.videoPath);
     if (!videoReady) {
       warnings.push(
-        'Video file not rendered yet (Step 3 text-only mode; FFmpeg connects in Step 5).',
+        'No video file was produced. Re-run the Video step before approving.',
       );
     }
 
-    const guardTerms = (input.brandBrief.guard || '')
-      .split(/[,;\n]+/)
-      .map((t) => t.trim().toLowerCase())
-      .filter((t) => t.length >= 4 && !t.startsWith('no '));
+    // "No hard sell, no fake urgency" -> ["hard sell", "fake urgency"].
+    // Leading negation is stripped so the rule stays ACTIVE: any generated text
+    // that literally contains the forbidden phrase gets flagged.
+    const guardTerms = Array.from(
+      new Set(
+        (input.brandBrief.guard || '')
+          .split(/[,;\n]+/)
+          .map((t) =>
+            t
+              .trim()
+              .toLowerCase()
+              .replace(/^(?:no|never|don'?t|do not|avoid|without)\s+/i, '')
+              .trim(),
+          )
+          .filter((t) => t.length >= 3),
+      ),
+    );
 
     const combinedText = [
       input.copy.title,
@@ -81,10 +94,10 @@ export class QaAgent {
       },
       {
         name: 'video_render',
-        ok: videoReady || input.video.mode === 'storyboard_stub',
+        ok: videoReady,
         detail: videoReady
           ? `MP4 ready (${input.video.durationSec}s)`
-          : `Storyboard (${input.video.durationSec}s, Step 5 FFmpeg pending)`,
+          : 'No MP4 produced by the video step',
       },
       {
         name: 'brand_guardrails',

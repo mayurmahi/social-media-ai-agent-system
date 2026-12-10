@@ -17,7 +17,7 @@ import {
   uploadCompanyAssets,
   upsertCompanyFromYouConfig,
 } from "@/lib/api";
-import { INITIAL_YOU_CONFIG, YouConfigItem } from "@/components/orbitData";
+import { BLANK_YOU_CONFIG, INITIAL_YOU_CONFIG, YouConfigItem } from "@/components/orbitData";
 
 const ACTIVE_COMPANY_KEY = "amaize_active_company_id";
 
@@ -48,6 +48,32 @@ const FREQ_OPTIONS = ["Daily", "3x / week", "5x / week"];
 const VIDEO_GATE_OPTIONS = ["Ask my OK first", "Auto-post (Trusted)"];
 const REPLY_GATE_OPTIONS = ["AI drafts, I approve", "Monitor only"];
 const VOICEOVER_OPTIONS = ["AI Voice + Captions", "Text Captions Only"];
+// Visible but NOT wired to the backend yet -> disabled with a "soon" badge.
+const SOON_CHANNELS = ["Facebook"];
+const SOON_FORMATS = ["1:1 Square Post", "16:9 YouTube Video"];
+const SOON_VIDEO_GATE = ["Auto-post (Trusted)"];
+const SOON_REPLY_GATE = ["Monitor only"];
+const SOON_VOICEOVER = ["AI Voice + Captions"];
+
+const keepAvailable = (value: string, soon: string[], fallback: string) =>
+  soon.includes(value) ? fallback : value;
+
+function OptChip({ label, on, soon, onClick }: {
+  label: string; on: boolean; soon?: boolean; onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={soon}
+      title={soon ? "Coming soon" : undefined}
+      className={`chip${on ? " on" : ""}${soon ? " soon" : ""}`}
+      onClick={soon ? undefined : onClick}
+    >
+      {label}
+      {soon && <span className="soon-badge">soon</span>}
+    </button>
+  );
+}
 
 function SetupFormBody({
   companyId,
@@ -108,18 +134,28 @@ function SetupFormBody({
   );
 
   // Schedule & Social
-  const [channels, setChannels] = useState<string[]>(s0.channels);
+  const [channels, setChannels] = useState<string[]>(
+    s0.channels.filter((c) => !SOON_CHANNELS.includes(c))
+  );
   const [time, setTime] = useState(s0.time);
-  const [format, setFormat] = useState(s0.format);
+  const [format, setFormat] = useState(
+    keepAvailable(s0.format, SOON_FORMATS, "9:16 Reels / Shorts")
+  );
   const [freq, setFreq] = useState(s0.freq);
   const [cta, setCta] = useState(s0.cta);
   const [connectBusy, setConnectBusy] = useState<string | null>(null);
   const [connectMsg, setConnectMsg] = useState("");
 
   // Approval
-  const [videoGate, setVideoGate] = useState(a0.videoGate);
-  const [replyGate, setReplyGate] = useState(a0.replyGate);
-  const [voiceover, setVoiceover] = useState(a0.voiceover);
+  const [videoGate, setVideoGate] = useState(
+    keepAvailable(a0.videoGate, SOON_VIDEO_GATE, "Ask my OK first")
+  );
+  const [replyGate, setReplyGate] = useState(
+    keepAvailable(a0.replyGate, SOON_REPLY_GATE, "AI drafts, I approve")
+  );
+  const [voiceover, setVoiceover] = useState(
+    keepAvailable(a0.voiceover, SOON_VOICEOVER, "Text Captions Only")
+  );
   const [guard, setGuard] = useState(a0.guard);
 
   const [saving, setSaving] = useState(false);
@@ -252,9 +288,8 @@ function SetupFormBody({
       onCompanyUpdated(fresh);
       setDriveMsg({
         ok: true,
-        text: `Imported ${res.importedCount} asset(s)${
-          res.skippedCount ? ` (${res.skippedCount} skipped)` : ""
-        }.`,
+        text: `Imported ${res.importedCount} asset(s)${res.skippedCount ? ` (${res.skippedCount} skipped)` : ""
+          }.`,
       });
     } catch (err) {
       setDriveMsg({
@@ -605,14 +640,13 @@ function SetupFormBody({
             <label className="flab">Target channels</label>
             <div className="chips">
               {CHANNEL_OPTIONS.map((c) => (
-                <button
+                <OptChip
                   key={c}
-                  type="button"
-                  className={`chip${channels.includes(c) ? " on" : ""}`}
+                  label={c}
+                  on={channels.includes(c)}
+                  soon={SOON_CHANNELS.includes(c)}
                   onClick={() => setChannels((prev) => toggleArr(prev, c))}
-                >
-                  {c}
-                </button>
+                />
               ))}
             </div>
           </div>
@@ -631,14 +665,13 @@ function SetupFormBody({
               <label className="flab">Frequency</label>
               <div className="chips">
                 {FREQ_OPTIONS.map((q) => (
-                  <button
+                  <OptChip
                     key={q}
-                    type="button"
-                    className={`chip${freq === q ? " on" : ""}`}
+                    label={q}
+                    on={freq === q}
+                    soon
                     onClick={() => setFreq(q)}
-                  >
-                    {q}
-                  </button>
+                  />
                 ))}
               </div>
             </div>
@@ -649,14 +682,13 @@ function SetupFormBody({
               <label className="flab">Format</label>
               <div className="chips">
                 {FORMAT_OPTIONS.map((fmt) => (
-                  <button
+                  <OptChip
                     key={fmt}
-                    type="button"
-                    className={`chip${format === fmt ? " on" : ""}`}
+                    label={fmt}
+                    on={format === fmt}
+                    soon={SOON_FORMATS.includes(fmt)}
                     onClick={() => setFormat(fmt)}
-                  >
-                    {fmt}
-                  </button>
+                  />
                 ))}
               </div>
             </div>
@@ -680,14 +712,13 @@ function SetupFormBody({
             <label className="flab">Before publishing live</label>
             <div className="chips">
               {VIDEO_GATE_OPTIONS.map((v) => (
-                <button
+                <OptChip
                   key={v}
-                  type="button"
-                  className={`chip${videoGate === v ? " on" : ""}`}
+                  label={v}
+                  on={videoGate === v}
+                  soon={SOON_VIDEO_GATE.includes(v)}
                   onClick={() => setVideoGate(v)}
-                >
-                  {v}
-                </button>
+                />
               ))}
             </div>
           </div>
@@ -696,14 +727,13 @@ function SetupFormBody({
             <label className="flab">Comment replies</label>
             <div className="chips">
               {REPLY_GATE_OPTIONS.map((r) => (
-                <button
+                <OptChip
                   key={r}
-                  type="button"
-                  className={`chip${replyGate === r ? " on" : ""}`}
+                  label={r}
+                  on={replyGate === r}
+                  soon={SOON_REPLY_GATE.includes(r)}
                   onClick={() => setReplyGate(r)}
-                >
-                  {r}
-                </button>
+                />
               ))}
             </div>
           </div>
@@ -712,14 +742,13 @@ function SetupFormBody({
             <label className="flab">Narration &amp; captions</label>
             <div className="chips">
               {VOICEOVER_OPTIONS.map((v) => (
-                <button
+                <OptChip
                   key={v}
-                  type="button"
-                  className={`chip${voiceover === v ? " on" : ""}`}
+                  label={v}
+                  on={voiceover === v}
+                  soon={SOON_VOICEOVER.includes(v)}
                   onClick={() => setVoiceover(v)}
-                >
-                  {v}
-                </button>
+                />
               ))}
             </div>
           </div>
@@ -765,6 +794,8 @@ function SetupPageInner() {
   const searchParams = useSearchParams();
   const paramId = searchParams.get("companyId");
   const workspaceParam = searchParams.get("workspace");
+  const connectedParam = searchParams.get("connected");
+  const connectErrorParam = searchParams.get("connect_error");
 
   const [companies, setCompanies] = useState<CompanyDto[]>([]);
   const [activeCompany, setActiveCompany] = useState<CompanyDto | null>(null);
@@ -865,7 +896,7 @@ function SetupPageInner() {
   const youItems =
     activeCompany && !isNew
       ? companyDtoToYouConfig(activeCompany)
-      : INITIAL_YOU_CONFIG;
+      : BLANK_YOU_CONFIG;
 
   return (
     <div className="studio-shell">
@@ -923,6 +954,16 @@ function SetupPageInner() {
         </div>
       </div>
 
+      {connectedParam && (
+        <p className="fhint-ok" style={{ margin: "0 0 12px" }}>
+          ✓ {connectedParam} connected. The channel is saved for this company.
+        </p>
+      )}
+      {connectErrorParam && (
+        <p className="login-err" style={{ margin: "0 0 12px" }}>
+          Connection failed: {connectErrorParam}
+        </p>
+      )}
       {loading ? (
         <div className="studio-card">
           <p className="fhint">Loading company configuration...</p>

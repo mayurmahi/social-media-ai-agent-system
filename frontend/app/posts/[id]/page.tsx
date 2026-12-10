@@ -65,22 +65,31 @@ function PostStudioEditor({
   const scriptJson = (post.script || {}) as Record<string, unknown>;
   const copy = scriptJson.copy as
     | {
-        title?: string;
-        hook?: string;
-        voiceoverScript?: string;
-        slides?: Array<{
-          index: number;
-          headline: string;
-          body: string;
-          durationSec: number;
-        }>;
-        hashtags?: string[];
-      }
+      title?: string;
+      hook?: string;
+      voiceoverScript?: string;
+      slides?: Array<{
+        index: number;
+        headline: string;
+        body: string;
+        durationSec: number;
+      }>;
+      hashtags?: string[];
+    }
     | undefined;
   const video = scriptJson.video as
     | { note?: string; width?: number; height?: number; durationSec?: number }
     | undefined;
-  const qa = scriptJson.qa as { recommendedSlotIst?: string } | undefined;
+  const qa = scriptJson.qa as
+    | {
+      passed?: boolean;
+      recommendedSlotIst?: string;
+      warnings?: string[];
+      checks?: Array<{ name: string; ok: boolean; detail: string }>;
+    }
+    | undefined;
+  const qaFailedChecks = (qa?.checks || []).filter((c) => !c.ok);
+  const qaWarnings = qa?.warnings || [];
 
   const videoSrc = post.videoPath
     ? post.videoPath.startsWith("http")
@@ -172,8 +181,7 @@ function PostStudioEditor({
       setRejectOpen(false);
       setFeedback("");
       setNotice(
-        `Sent back to ${
-          rejectTarget === "copywriter" ? "Copywriter" : "VideoProducer"
+        `Sent back to ${rejectTarget === "copywriter" ? "Copywriter" : "VideoProducer"
         }. Re-running now...`
       );
     } catch (err) {
@@ -260,6 +268,21 @@ function PostStudioEditor({
           </div>
         )}
 
+        {qa && (qa.passed === false || qaWarnings.length > 0) && (
+          <div className="qa-warn" role="alert">
+            <b>
+              QA {qa.passed === false ? "found problems" : "notes"} — review before approving
+            </b>
+            <ul>
+              {qaFailedChecks.map((c) => (
+                <li key={c.name}>{c.name.replace(/_/g, " ")}: {c.detail}</li>
+              ))}
+              {qaWarnings.map((w, i) => (
+                <li key={`w${i}`}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div>
           <p className="studio-sec-title" style={{ marginBottom: "8px" }}>
             Platform Captions ({qa?.recommendedSlotIst || "18:00 IST"})
@@ -378,9 +401,8 @@ function PostStudioEditor({
               </button>
               <button
                 type="button"
-                className={`chip${
-                  rejectTarget === "video_producer" ? " on" : ""
-                }`}
+                className={`chip${rejectTarget === "video_producer" ? " on" : ""
+                  }`}
                 onClick={() => setRejectTarget("video_producer")}
               >
                 Fix video (VideoProducer only)
@@ -566,13 +588,12 @@ export default function PostStudioPage({
         <div className="studio-topbar-r">
           {post && (
             <span
-              className={`pill ${
-                post.status === "published"
-                  ? "live-db"
-                  : post.status === "failed"
-                    ? "quota-block"
-                    : "quota-warn"
-              }`}
+              className={`pill ${post.status === "published"
+                ? "live-db"
+                : post.status === "failed"
+                  ? "quota-block"
+                  : "quota-warn"
+                }`}
             >
               {post.status.replace("_", " ")}
             </span>
