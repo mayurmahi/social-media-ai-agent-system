@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum AssetType {
+  logo
+  image
+  video
+  drive_link
+}
+
+enum PostStatus {
+  planned
+  written
+  rendering
+  pending_approval
+  approved
+  publishing
+  published
+  failed
+  rejected
+}
+
+enum AgentLogStatus {
+  started
+  completed
+  failed
+  skipped
+}
+
+enum CommentReplyStatus {
+  pending_approval
+  replied
+  ignored
+  failed
+}
+
+model Company {
+  id              String          @id @default(cuid())
+  name            String
+  website         String?
+  industry        String?
+  zernioProfileId String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  assets         CompanyAsset[]
+  brandProfile   BrandProfile?
+  socialAccounts SocialAccount[]
+  posts          Post[]
+  commentReplies CommentReply[]
+}
+
+model CompanyAsset {
+  id        String    @id @default(cuid())
+  companyId String
+  type      AssetType
+  urlOrPath String
+  filename  String?
+  mimeType  String?
+  createdAt DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+model BrandProfile {
+  id               String   @id @default(cuid())
+  companyId        String   @unique
+  tone             Json
+  language         String   @default("English")
+  colors           Json
+  usp              String?
+  audience         String?
+  products         String?
+  postingFrequency String   @default("3x / week")
+  preferredTime    String   @default("18:00")
+  format           String   @default("9:16 Reels / Shorts")
+  cta              String?
+  watermark        Boolean  @default(true)
+  videoGate        String   @default("Ask my OK first")
+  replyGate        String   @default("AI drafts, I approve")
+  voiceover        String   @default("AI Voice + Captions")
+  guard            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model SocialAccount {
+  id                String   @id @default(cuid())
+  companyId         String
+  platform          String
+  provider          String   @default("zernio")
+  externalProfileId String?
+  externalAccountId String
+  accountName       String?
+  status            String   @default("connected")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, platform, externalAccountId])
+  @@index([companyId])
+}
+
+model Post {
+  id             String     @id @default(cuid())
+  companyId      String
+  status         PostStatus @default(planned)
+  topic          String?
+  script         Json?
+  captions       Json?
+  videoPath      String?
+  approvalNote   String?
+  rejectTarget   String?
+  publishedUrls  Json?
+  externalPostId String?
+  dispatchLockId String?    @unique
+  error          String?
+  scheduledFor   DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  logs    AgentLog[]
+
+  @@index([companyId, status])
+}
+
+model AgentLog {
+  id         String         @id @default(cuid())
+  postId     String
+  agent      String
+  input      Json?
+  output     Json?
+  status     AgentLogStatus
+  durationMs Int?
+  error      String?
+  createdAt  DateTime       @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+}
+
+model CommentReply {
+  id                String             @id @default(cuid())
+  companyId         String
+  externalAccountId String
+  externalPostId    String
+  externalCommentId String             @unique
+  platform          String
+  postTitle         String?
+  authorName        String
+  authorPicture     String?
+  commentText       String
+  commentUrl        String?
+  draftReply        String
+  status            CommentReplyStatus @default(pending_approval)
+  externalReplyId   String?
+  error             String?
+  repliedAt         DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
+}

@@ -1,0 +1,404 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { execFile } from 'node:child_process';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
+import { StorageService, StoredFileResult } from './storage.service';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const ffmpegStatic = require('ffmpeg-static');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const ffprobeStatic = require('ffprobe-static');
+
+const execFileAsync = promisify(execFile);
+
+export interface RenderSlideInput {
+  index: number;
+  headline: string;
+  body: string;
+  durationSec: number;
+}
+
+export interface RenderReelParams {
+  companyId: string;
+  postId: string;
+  imageUrls: string[];
+  logoUrl: string | null;
+  watermark: boolean;
+  brandColorHex?: string;
+  slides: RenderSlideInput[];
+  feedback?: string;
+}
+
+export interface RenderReelResult {
+  stored: StoredFileResult;
+  width: number;
+  height: number;
+  durationSec: number;
+  sizeBytes: number;
+  videoCodec: string;
+  audioCodec: string;
+  scenes: Array<{
+    index: number;
+    text: string;
+    assetUrl: string | null;
+    durationSec: number;
+  }>;
+}
+
+@Injectable()
+export class FfmpegVideoService {
+  private readonly logger = new Logger(FfmpegVideoService.name);
+
+  constructor(private readonly storage: StorageService) {}
+
+  private getFfmpegPath(): string {
+    const bin =
+      typeof ffmpegStatic === 'string'
+        ? ffmpegStatic
+        : (ffmpegStatic as { default?: string })?.default;
+    if (!bin) {
+      throw new Error('FFmpeg binary not found (ffmpeg-static missing)');
+    }
+    return bin;
+  }
+
+  private getFfprobePath(): string {
+    const bin =
+      (ffprobeStatic as { path?: string })?.path ||
+      (ffprobeStatic as { default?: { path?: string } })?.default?.path;
+    if (!bin) {
+      throw new Error('FFprobe binary not found (ffprobe-static missing)');
+    }
+    return bin;
+  }
+
+  private async resolveFontArg(): Promise<string> {
+    const candidates = [
+      'C:/Windows/Fonts/segoeui.ttf',
+      'C:/Windows/Fonts/arial.ttf',
+      '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+      '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+    ];
+    for (const font of candidates) {
+      try {
+        await fs.access(font);
+        const escaped = font.replace(/\\/g, '/').replace(/:/g, '\\:');
+        return `fontfile='${escaped}':`;
+      } catch {
+        // try next font
+      }
+    }
+    return '';
+  }
+
+  private resolveLocalAssetPath(
+    companyId: string,
+    urlOrPath: string | null,
+  ): string | null {
+    if (!urlOrPath) return null;
+    const cleaned = urlOrPath.replace(/^\/?api\/storage\//, '');
+    const parts = cleaned.split('/').filter(Boolean);
+    if (parts.length === 2) {
+      return this.storage.getLocalPath(parts[0], parts[1]);
+    }
+    const filename = path.basename(cleaned);
+    return this.storage.getLocalPath(companyId, filename);
+  }
+
+  private wrapLines(text: string, maxChars: number): string {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let current = '';
+    for (const w of words) {
+      if ((current + ' ' + w).trim().length <= maxChars) {
+        current = (current + ' ' + w).trim();
+      } else {
+        if (current) lines.push(current);
+        current = w;
+      }
+    }
+    if (current) lines.push(current);
+    return lines.slice(0, 3).join('\n');
+  }
+
+  private escapeFilterPath(filePath: string): string {
+    return filePath.replace(/\\/g, '/').replace(/:/g, '\\:');
+  }
+
+  private normalizeHex(hex?: string): string {
+    const clean = (hex || '').trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+      return `0x${clean}`;
+    }
+    return '0x1e0e3a';
+  }
+
+  async probeVideo(filePath: string): Promise<{
+    width: number;
+    height: number;
+    durationSec: number;
+    sizeBytes: number;
+    videoCodec: string;
+    audioCodec: string;
+  }> {
+    const ffprobe = this.getFfprobePath();
+    const { stdout } = await execFileAsync(ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'format=duration,size:stream=codec_name,codec_type,width,height',
+      '-of',
+      'json',
+      filePath,
+    ]);
+
+    const parsed = JSON.parse(stdout) as {
+      format?: { duration?: string; size?: string };
+      streams?: Array<{
+        codec_type?: string;
+        codec_name?: string;
+        width?: number;
+        height?: number;
+      }>;
+    };
+
+    const vStream = parsed.streams?.find((s) => s.codec_type === 'video');
+    const aStream = parsed.streams?.find((s) => s.codec_type === 'audio');
+
+    return {
+      width: Number(vStream?.width || 0),
+      height: Number(vStream?.height || 0),
+      durationSec: Number(Number(parsed.format?.duration || 0).toFixed(2)),
+      sizeBytes: Number(parsed.format?.size || 0),
+      videoCodec: vStream?.codec_name || 'unknown',
+      audioCodec: aStream?.codec_name || 'none',
+    };
+  }
+
+  async renderReel(params: RenderReelParams): Promise<RenderReelResult> {
+    const ffmpeg = this.getFfmpegPath();
+    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'amaize-ffmpeg-'));
+
+    try {
+      const usableImages: Array<{ url: string; filePath: string }> = [];
+      for (const url of params.imageUrls) {
+        const local = this.resolveLocalAssetPath(params.companyId, url);
+        if (!local) continue;
+        try {
+          await fs.access(local);
+          usableImages.push({ url, filePath: local });
+        } catch {
+          // ignore missing asset file
+        }
+      }
+
+      if (
+        params.feedback &&
+        /reverse|swap|order/i.test(params.feedback) &&
+        usableImages.length > 1
+      ) {
+        usableImages.reverse();
+      }
+
+      let logoPath: string | null = null;
+      if (params.watermark && params.logoUrl) {
+        const candidate = this.resolveLocalAssetPath(
+          params.companyId,
+          params.logoUrl,
+        );
+        if (candidate) {
+          try {
+            await fs.access(candidate);
+            logoPath = candidate;
+          } catch {
+            logoPath = null;
+          }
+        }
+      }
+
+      const paceFactor = params.feedback
+        ? /fast|quick|shorter/i.test(params.feedback)
+          ? 0.8
+          : /slow|longer/i.test(params.feedback)
+            ? 1.25
+            : 1
+        : 1;
+
+      const fontPrefix = await this.resolveFontArg();
+      const bgHex = this.normalizeHex(params.brandColorHex);
+      const args: string[] = ['-y'];
+      const filterParts: string[] = [];
+      const concatLabels: string[] = [];
+      const scenesOut: RenderReelResult['scenes'] = [];
+
+      let totalDuration = 0;
+
+      for (let i = 0; i < params.slides.length; i++) {
+        const slide = params.slides[i];
+        const sec = Math.max(
+          2,
+          Math.min(8, Math.round((slide.durationSec || 4) * paceFactor)),
+        );
+        const frames = sec * 25;
+        totalDuration += sec;
+
+        const img =
+          usableImages.length > 0
+            ? usableImages[i % usableImages.length]
+            : null;
+
+        if (img) {
+          args.push('-i', img.filePath);
+        } else {
+          args.push(
+            '-f',
+            'lavfi',
+            '-t',
+            String(sec),
+            '-i',
+            `color=c=${bgHex}:s=1080x1920:r=25`,
+          );
+        }
+
+        const headlineFile = path.join(workDir, `head-${i}.txt`);
+        const bodyFile = path.join(workDir, `body-${i}.txt`);
+        await fs.writeFile(
+          headlineFile,
+          this.wrapLines(slide.headline, 24),
+          'utf8',
+        );
+        await fs.writeFile(
+          bodyFile,
+          this.wrapLines(slide.body, 36),
+          'utf8',
+        );
+
+        const headEsc = this.escapeFilterPath(headlineFile);
+        const bodyEsc = this.escapeFilterPath(bodyFile);
+
+        // Alternate subtle Ken Burns zoom-in / zoom-out when reusing photos
+        const zoomExpr =
+          i % 2 === 0
+            ? `min(zoom+0.0012,1.12)`
+            : `if(eq(on,1),1.12,max(zoom-0.0012,1.0))`;
+
+        const baseChain = img
+          ? `[${i}:v]scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1080x1920:fps=25,setsar=1`
+          : `[${i}:v]setsar=1`;
+
+        const overlayChain =
+          `${baseChain},` +
+          `drawbox=x=44:y=1240:w=992:h=390:color=0x0b0518@0.72:t=fill,` +
+          `drawtext=${fontPrefix}textfile='${headEsc}':fontcolor=0xffffff:fontsize=54:x=(w-text_w)/2:y=1295:line_spacing=10,` +
+          `drawtext=${fontPrefix}textfile='${bodyEsc}':fontcolor=0xe9d5ff:fontsize=34:x=(w-text_w)/2:y=1445:line_spacing=8` +
+          `[v${i}]`;
+
+        filterParts.push(overlayChain);
+        concatLabels.push(`[v${i}]`);
+
+        scenesOut.push({
+          index: slide.index,
+          text: `${slide.headline} — ${slide.body}`,
+          assetUrl: img?.url || null,
+          durationSec: sec,
+        });
+      }
+
+      let nextInputIdx = params.slides.length;
+      let logoInputIdx = -1;
+      if (logoPath) {
+        logoInputIdx = nextInputIdx++;
+        args.push('-i', logoPath);
+      }
+
+      const audioInputIdx = nextInputIdx++;
+      args.push(
+        '-f',
+        'lavfi',
+        '-t',
+        String(totalDuration),
+        '-i',
+        'anullsrc=channel_layout=stereo:sample_rate=44100',
+      );
+
+      filterParts.push(
+        `${concatLabels.join('')}concat=n=${params.slides.length}:v=1:a=0[vcat]`,
+      );
+
+      let finalVideoLabel = '[vcat]';
+      if (logoInputIdx >= 0) {
+        filterParts.push(
+          `[${logoInputIdx}:v]scale=150:-1[logo];[vcat][logo]overlay=48:56[vout]`,
+        );
+        finalVideoLabel = '[vout]';
+      }
+
+      const outFile = path.join(workDir, `reel-${params.postId}.mp4`);
+      args.push(
+        '-filter_complex',
+        filterParts.join(';'),
+        '-map',
+        finalVideoLabel,
+        '-map',
+        `${audioInputIdx}:a`,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-pix_fmt',
+        'yuv420p',
+        '-crf',
+        '24',
+        '-maxrate',
+        '2500k',
+        '-bufsize',
+        '5000k',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-t',
+        String(totalDuration),
+        '-movflags',
+        '+faststart',
+        outFile,
+      );
+
+      this.logger.log(
+        `Rendering 9:16 reel for post ${params.postId} (${params.slides.length} slides, ${totalDuration}s, ${usableImages.length} images)...`,
+      );
+
+      await execFileAsync(ffmpeg, args, { maxBuffer: 10 * 1024 * 1024 });
+
+      const probe = await this.probeVideo(outFile);
+      const mp4Buffer = await fs.readFile(outFile);
+      if (mp4Buffer.length > 50 * 1024 * 1024) {
+        throw new Error(
+          `Rendered video exceeds 50MB limit (${(mp4Buffer.length / 1024 / 1024).toFixed(1)}MB)`,
+        );
+      }
+
+      const stored = await this.storage.saveFile(
+        params.companyId,
+        `reel-${params.postId}.mp4`,
+        'video/mp4',
+        mp4Buffer,
+      );
+
+      return {
+        stored,
+        width: probe.width || 1080,
+        height: probe.height || 1920,
+        durationSec: probe.durationSec || totalDuration,
+        sizeBytes: probe.sizeBytes || mp4Buffer.length,
+        videoCodec: probe.videoCodec,
+        audioCodec: probe.audioCodec,
+        scenes: scenesOut,
+      };
+    } finally {
+      await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}

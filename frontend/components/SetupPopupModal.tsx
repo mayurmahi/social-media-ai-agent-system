@@ -1,20 +1,38 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { CompanyAssetDto, SocialAccountDto } from "@/lib/api";
 import { YouConfigItem } from "./orbitData";
 import { YouItemIcon } from "./OrbitIcons";
+
+export interface SaveSetupPayload {
+  data: YouConfigItem["data"];
+  summary: string;
+  logoFile?: File | null;
+  mediaFiles?: File[];
+}
 
 interface SetupPopupModalProps {
   activeIndex: number | null;
   item: YouConfigItem | null;
   anchorEl: HTMLLIElement | null;
   reducedMotion: boolean;
+  companyId: string | null;
+  savedAssets: CompanyAssetDto[];
+  savedAccounts: SocialAccountDto[];
+  isSaving: boolean;
+  saveError: string;
   onClose: () => void;
-  onSave: (
-    index: number,
-    data: YouConfigItem["data"],
-    summary: string
-  ) => void;
+  onSave: (index: number, payload: SaveSetupPayload) => Promise<void>;
+  onImportDrive: (driveLink: string) => Promise<{
+    importedCount: number;
+    skippedCount: number;
+  }>;
+  onDeleteAsset: (assetId: string) => Promise<void>;
+  onConnectPlatform: (
+    platform: "youtube" | "instagram" | "linkedin" | "facebook"
+  ) => Promise<string>;
+  onRefreshAccounts: () => Promise<void>;
 }
 
 const TONE_OPTIONS = [
@@ -44,11 +62,32 @@ const VOICEOVER_OPTIONS = ["AI Voice + Captions", "Text Captions Only"];
 
 function SetupFormFields({
   item,
+  savedAssets,
+  savedAccounts,
+  isSaving,
+  saveError,
   onSave,
+  onImportDrive,
+  onDeleteAsset,
+  onConnectPlatform,
+  onRefreshAccounts,
   onClose,
 }: {
   item: YouConfigItem;
-  onSave: (data: YouConfigItem["data"], summary: string) => void;
+  savedAssets: CompanyAssetDto[];
+  savedAccounts: SocialAccountDto[];
+  isSaving: boolean;
+  saveError: string;
+  onSave: (payload: SaveSetupPayload) => Promise<void>;
+  onImportDrive: (driveLink: string) => Promise<{
+    importedCount: number;
+    skippedCount: number;
+  }>;
+  onDeleteAsset: (assetId: string) => Promise<void>;
+  onConnectPlatform: (
+    platform: "youtube" | "instagram" | "linkedin" | "facebook"
+  ) => Promise<string>;
+  onRefreshAccounts: () => Promise<void>;
   onClose: () => void;
 }) {
   // 0: Company & Brand Voice
@@ -82,15 +121,22 @@ function SetupFormFields({
   const [logoName, setLogoName] = useState(
     item.key === "media" ? item.data.logoName : ""
   );
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [files, setFiles] = useState<string[]>(
     item.key === "media" ? item.data.files : []
   );
+  const [pendingMediaFiles, setPendingMediaFiles] = useState<File[]>([]);
   const [brandColor, setBrandColor] = useState(
     item.key === "media" ? item.data.brandColor : "#ff6b9d"
   );
   const [watermark, setWatermark] = useState(
     item.key === "media" ? item.data.watermark : true
   );
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveStatus, setDriveStatus] = useState<{
+    ok: boolean;
+    msg: string;
+  } | null>(null);
 
   // 2: Channels & Schedule
   const [channels, setChannels] = useState<string[]>(
@@ -111,6 +157,8 @@ function SetupFormFields({
   const [cta, setCta] = useState(
     item.key === "schedule" ? item.data.cta : ""
   );
+  const [connectNotice, setConnectNotice] = useState("");
+  const [connectBusy, setConnectBusy] = useState<string | null>(null);
 
   // 3: Approval & Voiceover
   const [videoGate, setVideoGate] = useState(
@@ -129,13 +177,47 @@ function SetupFormFields({
   const toggleArr = (arr: string[], val: string) =>
     arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const dbMediaAssets = savedAssets.filter(
+    (a) => a.type === "image" || a.type === "video"
+  );
+
+  const handleDriveFetch = async () => {
+    setDriveStatus(null);
+    const trimmed = driveLink.trim();
+    if (!trimmed) {
+      setDriveStatus({
+        ok: false,
+        msg: "Paste a Google Drive folder link first.",
+      });
+      return;
+    }
+    setDriveBusy(true);
+    try {
+      const res = await onImportDrive(trimmed);
+      setDriveStatus({
+        ok: true,
+        msg: `Imported ${res.importedCount} asset(s) from Drive${res.skippedCount ? ` (${res.skippedCount} skipped)` : ""}.`,
+      });
+    } catch (err) {
+      setDriveStatus({
+        ok: false,
+        msg:
+          err instanceof Error
+            ? err.message
+            : "Could not read Drive folder. Make sure it is shared publicly.",
+      });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (item.key === "brand") {
       const cleanBrand = brand.trim() || "Company";
       const summary = `${cleanBrand} · ${language}${tones.length ? " · " + tones[0] : ""}`;
-      onSave(
-        {
+      await onSave({
+        data: {
           brand: cleanBrand,
           industry: industry.trim(),
           website: website.trim(),
@@ -145,29 +227,35 @@ function SetupFormFields({
           tones,
           usp: usp.trim(),
         },
-        summary
-      );
+        summary,
+      });
     } else if (item.key === "media") {
       const cleanDrive = driveLink.trim();
+      const totalCount =
+        dbMediaAssets.length > 0
+          ? dbMediaAssets.length + pendingMediaFiles.length
+          : files.length;
       const summary = cleanDrive
-        ? `Drive linked · ${files.length} files`
-        : `${files.length} asset${files.length === 1 ? "" : "s"}${logoName ? " · Logo" : ""}`;
-      onSave(
-        {
+        ? `Drive linked · ${totalCount} files`
+        : `${totalCount} asset${totalCount === 1 ? "" : "s"}${logoName ? " · Logo" : ""}`;
+      await onSave({
+        data: {
           driveLink: cleanDrive,
           logoName,
           files,
           brandColor,
           watermark,
         },
-        summary
-      );
+        summary,
+        logoFile,
+        mediaFiles: pendingMediaFiles,
+      });
     } else if (item.key === "schedule") {
       const safeChannels = channels.length ? channels : ["YouTube"];
       const safeTime = time || "18:00";
       const summary = `${safeChannels.join(", ")} · ${safeTime} IST`;
-      onSave(
-        {
+      await onSave({
+        data: {
           channels: safeChannels,
           privacy,
           time: safeTime,
@@ -175,16 +263,16 @@ function SetupFormFields({
           freq,
           cta: cta.trim(),
         },
-        summary
-      );
+        summary,
+      });
     } else {
       const summary = videoGate.includes("Ask")
         ? `OK required · ${voiceover.split("+")[0].trim()}`
         : `Auto video · ${voiceover.split("+")[0].trim()}`;
-      onSave(
-        { videoGate, replyGate, voiceover, guard: guard.trim() },
-        summary
-      );
+      await onSave({
+        data: { videoGate, replyGate, voiceover, guard: guard.trim() },
+        summary,
+      });
     }
   };
 
@@ -301,18 +389,36 @@ function SetupFormFields({
               <label className="flab">
                 Google Drive assets folder link (images &amp; clips)
               </label>
-              <input
-                className="fin"
-                type="url"
-                value={driveLink}
-                onChange={(e) => setDriveLink(e.target.value)}
-                placeholder="https://drive.google.com/drive/folders/..."
-                autoFocus
-              />
+              <div className="drive-row">
+                <input
+                  className="fin"
+                  type="url"
+                  value={driveLink}
+                  onChange={(e) => setDriveLink(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="chip on drive-btn"
+                  disabled={driveBusy}
+                  onClick={handleDriveFetch}
+                >
+                  {driveBusy ? "Importing..." : "Import Drive"}
+                </button>
+              </div>
               <p className="fhint">
-                Set folder access to &ldquo;Anyone with the link can view&rdquo; so AI
-                can fetch product photos &amp; clips automatically.
+                Folder must be &ldquo;Anyone with the link can view&rdquo;. Or upload
+                images directly below.
               </p>
+              {driveStatus && (
+                <p
+                  className={driveStatus.ok ? "fhint-ok" : "login-err"}
+                  style={{ marginTop: "6px" }}
+                >
+                  {driveStatus.msg}
+                </p>
+              )}
             </div>
 
             <div className="pf-row">
@@ -325,7 +431,10 @@ function SetupFormFields({
                     hidden
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) setLogoName(f.name);
+                      if (f) {
+                        setLogoFile(f);
+                        setLogoName(f.name);
+                      }
                     }}
                   />
                   <b>{logoName ? `✓ ${logoName}` : "+ Upload logo"}</b>
@@ -355,7 +464,7 @@ function SetupFormFields({
 
             <div>
               <label className="flab">
-                Or upload product photos &amp; video clips directly
+                Upload product photos &amp; video clips
               </label>
               <label className="fdrop">
                 <input
@@ -364,33 +473,54 @@ function SetupFormFields({
                   accept="image/*,video/*"
                   hidden
                   onChange={(e) => {
-                    const picked = Array.from(e.target.files || []).map(
-                      (f) => f.name
-                    );
-                    if (picked.length) {
+                    const pickedFiles = Array.from(e.target.files || []);
+                    if (pickedFiles.length) {
+                      setPendingMediaFiles((prev) => [...prev, ...pickedFiles]);
                       setFiles((prev) =>
-                        Array.from(new Set([...prev, ...picked]))
+                        Array.from(
+                          new Set([...prev, ...pickedFiles.map((f) => f.name)])
+                        )
                       );
                     }
                   }}
                 />
                 <b>+ Choose photos, product shots or raw clips</b>
-                <small>
-                  FFmpeg + AI arranges these into reels &amp; Shorts
-                </small>
+                <small>Saved to backend StorageService for FFmpeg reels</small>
               </label>
-              {files.length > 0 && (
+
+              {dbMediaAssets.length > 0 && (
                 <div className="flist">
-                  {files.map((f, idx) => (
-                    <span key={`${f}-${idx}`} className="fchip">
-                      📎 {f}
+                  {dbMediaAssets.map((asset) => (
+                    <span key={asset.id} className="fchip">
+                      ✓ {asset.filename || asset.urlOrPath}
                       <button
                         type="button"
                         className="fchip-x"
-                        aria-label={`Remove ${f}`}
-                        onClick={() =>
-                          setFiles((prev) => prev.filter((_, i) => i !== idx))
-                        }
+                        aria-label={`Delete ${asset.filename || "asset"}`}
+                        onClick={() => onDeleteAsset(asset.id)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {pendingMediaFiles.length > 0 && (
+                <div className="flist">
+                  {pendingMediaFiles.map((f, idx) => (
+                    <span key={`pending-${f.name}-${idx}`} className="fchip">
+                      📎 {f.name} (pending upload)
+                      <button
+                        type="button"
+                        className="fchip-x"
+                        aria-label={`Remove ${f.name}`}
+                        onClick={() => {
+                          setPendingMediaFiles((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          );
+                          setFiles((prev) => prev.filter((n) => n !== f.name));
+                        }}
                       >
                         ×
                       </button>
@@ -426,7 +556,7 @@ function SetupFormFields({
         {item.key === "schedule" && (
           <>
             <div>
-              <label className="flab">Connected channels</label>
+              <label className="flab">Target channels</label>
               <div className="chips">
                 {CHANNEL_OPTIONS.map((c) => (
                   <button
@@ -439,6 +569,91 @@ function SetupFormFields({
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <div className="apr-cap-head">
+                <label className="flab">
+                  Connect social accounts (Zernio OAuth)
+                </label>
+                <button
+                  type="button"
+                  className="btn-save-cap"
+                  style={{ height: "24px", fontSize: "11px", padding: "0 8px" }}
+                  disabled={connectBusy === "refresh"}
+                  onClick={async () => {
+                    setConnectBusy("refresh");
+                    setConnectNotice("");
+                    try {
+                      await onRefreshAccounts();
+                      setConnectNotice("Synced connected Zernio accounts.");
+                    } catch (err) {
+                      setConnectNotice(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not refresh accounts."
+                      );
+                    } finally {
+                      setConnectBusy(null);
+                    }
+                  }}
+                >
+                  {connectBusy === "refresh" ? "Syncing..." : "↻ Refresh"}
+                </button>
+              </div>
+              <div className="chips" style={{ marginTop: "6px" }}>
+                {(["youtube", "instagram", "linkedin"] as const).map((plat) => {
+                  const label =
+                    plat === "youtube"
+                      ? "YouTube"
+                      : plat === "instagram"
+                        ? "Instagram"
+                        : "LinkedIn";
+                  const acc = savedAccounts.find(
+                    (a) =>
+                      a.platform.toLowerCase() === plat &&
+                      a.status === "connected"
+                  );
+                  return (
+                    <button
+                      key={plat}
+                      type="button"
+                      className={`chip${acc ? " on" : ""}`}
+                      disabled={connectBusy === plat}
+                      onClick={async () => {
+                        setConnectBusy(plat);
+                        setConnectNotice("");
+                        try {
+                          const authUrl = await onConnectPlatform(plat);
+                          window.open(authUrl, "_blank", "noopener,noreferrer");
+                          setConnectNotice(
+                            `Opened Zernio ${label} OAuth in a new tab. Complete login and click ↻ Refresh.`
+                          );
+                        } catch (err) {
+                          setConnectNotice(
+                            err instanceof Error
+                              ? err.message
+                              : `Failed to create ${label} connect link`
+                          );
+                        } finally {
+                          setConnectBusy(null);
+                        }
+                      }}
+                    >
+                      {connectBusy === plat
+                        ? "Connecting..."
+                        : acc
+                          ? `✓ ${label}${acc.accountName ? ` (${acc.accountName})` : ""}`
+                          : `+ Connect ${label}`}
+                    </button>
+                  );
+                })}
+              </div>
+              {connectNotice && (
+                <p className="fhint" style={{ color: "#ffd6a5" }}>
+                  {connectNotice}
+                </p>
+              )}
             </div>
 
             <div className="pf-row">
@@ -574,14 +789,16 @@ function SetupFormFields({
             </div>
           </>
         )}
+
+        {saveError && <p className="login-err">{saveError}</p>}
       </div>
 
       <div className="pfoot">
         <button type="button" className="pbtn-c" onClick={onClose}>
           Cancel
         </button>
-        <button type="submit" className="pbtn-s">
-          Save
+        <button type="submit" className="pbtn-s" disabled={isSaving}>
+          {isSaving ? "Saving..." : "Save to DB"}
         </button>
       </div>
     </form>
@@ -593,8 +810,17 @@ export default function SetupPopupModal({
   item,
   anchorEl,
   reducedMotion,
+  companyId,
+  savedAssets,
+  savedAccounts,
+  isSaving,
+  saveError,
   onClose,
   onSave,
+  onImportDrive,
+  onDeleteAsset,
+  onConnectPlatform,
+  onRefreshAccounts,
 }: SetupPopupModalProps) {
   const popAnchorRef = useRef<HTMLDivElement | null>(null);
   const popCardRef = useRef<HTMLDivElement | null>(null);
@@ -796,12 +1022,18 @@ export default function SetupPopupModal({
               </button>
             </div>
             <SetupFormFields
-              key={`${item.key}-${activeIndex}`}
+              key={`${companyId || "new"}-${item.key}-${activeIndex}`}
               item={item}
+              savedAssets={savedAssets}
+              savedAccounts={savedAccounts}
+              isSaving={isSaving}
+              saveError={saveError}
               onClose={onClose}
-              onSave={(newData, summary) =>
-                onSave(activeIndex, newData, summary)
-              }
+              onSave={(payload) => onSave(activeIndex, payload)}
+              onImportDrive={onImportDrive}
+              onDeleteAsset={onDeleteAsset}
+              onConnectPlatform={onConnectPlatform}
+              onRefreshAccounts={onRefreshAccounts}
             />
           </>
         )}

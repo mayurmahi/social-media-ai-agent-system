@@ -105,6 +105,7 @@ export default function AdminLoginPage() {
     }
 
     try {
+      sessionStorage.removeItem("amaize_auth_bypass");
       localStorage.setItem(
         AUTH_STORAGE_KEY,
         JSON.stringify({
@@ -117,8 +118,14 @@ export default function AdminLoginPage() {
       // ignore storage errors
     }
 
+    const ws = company.trim();
+    const setupTarget =
+      ws && ws !== "amAIze Workspace"
+        ? `/setup?workspace=${encodeURIComponent(ws)}`
+        : "/setup";
+
     setTimeout(() => {
-      router.push("/");
+      router.push(setupTarget);
     }, 280);
   };
 
@@ -195,14 +202,24 @@ export default function AdminLoginPage() {
           {error && <p className="login-err">{error}</p>}
 
           <button type="submit" className="go" disabled={loading}>
-            {loading ? "Opening workspace..." : "Sign in to Workspace"}
+            {loading ? "Opening setup..." : "Sign in & Continue to Setup →"}
           </button>
         </form>
 
         <div className="login-foot">
-          <span>Login abhi compulsory nahi hai</span>
-          <Link href="/" className="skip-link">
-            Skip to Dashboard →
+          <span>Step 1 · Login → 2 · Setup → 3 · Orbit</span>
+          <Link
+            href="/setup"
+            className="skip-link"
+            onClick={() => {
+              try {
+                sessionStorage.setItem("amaize_auth_bypass", "1");
+              } catch {
+                // ignore
+              }
+            }}
+          >
+            Skip to Setup →
           </Link>
         </div>
       </div>
