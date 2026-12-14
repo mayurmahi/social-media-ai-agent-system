@@ -8,11 +8,15 @@ type Post = { id: string; status: string; topic: string | null; scheduledFor: st
 type Comment = { id: string; status: string; authorName: string; commentText: string; draftReply: string };
 
 async function call<T>(path: string, body?: object): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}/api${path}`, body && {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
+    credentials: "include",
+    ...(body && {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   });
+  if (res.status === 401) window.location.assign("/login");
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.message || `Request failed (${res.status})`);
   return data as T;

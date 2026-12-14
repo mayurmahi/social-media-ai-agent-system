@@ -32,6 +32,7 @@ export class PostsService {
       data: {
         companyId: input.companyId,
         status: PostStatus.planned,
+        scheduledFor: input.scheduledFor ? new Date(input.scheduledFor) : null,
         topic: input.topicHint?.trim() || null,
         script: input.topicHint?.trim()
           ? ({ topicHint: input.topicHint.trim() } as Prisma.InputJsonValue)
@@ -57,6 +58,40 @@ export class PostsService {
         company: { select: { id: true, name: true } },
       },
     });
+  }
+
+  async calendar(companyId: string) {
+    return this.prisma.post.findMany({
+      where: { companyId },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: { id: true, status: true, topic: true, scheduledFor: true, createdAt: true },
+    });
+  }
+
+  /** Numbers come only from our own rows; views etc. exist once the autopilot has fetched metrics. */
+  async analytics(companyId: string) {
+    const posts = await this.prisma.post.findMany({ where: { companyId } });
+    const byStatus: Record<string, number> = {};
+    const byChannel: Record<string, number> = {};
+    const totals = { views: 0, likes: 0, comments: 0, shares: 0 };
+    const weekly = [0, 0, 0, 0];
+    let measured = 0;
+    for (const p of posts) {
+      byStatus[p.status] = (byStatus[p.status] || 0) + 1;
+      if (p.status !== PostStatus.published) continue;
+      for (const channel of Object.keys((p.publishedUrls as object) || {})) {
+        byChannel[channel] = (byChannel[channel] || 0) + 1;
+      }
+      const age = Date.now() - (p.scheduledFor || p.createdAt).getTime();
+      const week = Math.floor(Math.max(age, 0) / (7 * 86400_000));
+      if (week < 4) weekly[3 - week] += 1;
+      const m = (p.script as any)?.metrics;
+      if (!m) continue;
+      measured += 1;
+      for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += Number(m[k]) || 0;
+    }
+    return { total: posts.length, byStatus, byChannel, totals, weekly, measured };
   }
 
   async getPost(id: string) {

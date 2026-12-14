@@ -30,12 +30,18 @@ export class StrategistAgent {
       },
       orderBy: { createdAt: 'desc' },
       take: 10,
-      select: { topic: true },
+      select: { topic: true, script: true },
     });
 
     const recentTopics = recentPosts
       .map((p) => p.topic?.trim())
       .filter((t): t is string => Boolean(t));
+
+    const bestPerforming = recentPosts
+      .map((p) => ({ topic: p.topic, metrics: (p.script as any)?.metrics }))
+      .filter((p) => p.metrics)
+      .sort((a, b) => b.metrics.views + 10 * b.metrics.likes - (a.metrics.views + 10 * a.metrics.likes))
+      .slice(0, 3);
 
     const input = StrategistInputSchema.parse({
       brandBrief,
@@ -59,6 +65,7 @@ export class StrategistAgent {
       'You are StrategistAgent for a multi-company short-video social media pipeline.',
       'Pick ONE fresh, non-repetitive short-form video topic, angle, format, and hookIdea for the company.',
       'NEVER repeat or paraphrase any topic listed in recentTopics.',
+      'bestPerforming shows what the audience liked: learn from its style and theme, with a new topic.',
       'Respond strictly as a JSON object with exact keys: topic, angle, format, hookIdea, avoidedTopicsCount.',
       'Constraints: topic (5-180 chars), angle (5-220 chars), format (3-80 chars), hookIdea (5-200 chars), avoidedTopicsCount (integer).',
     ].join('\n');
@@ -74,6 +81,7 @@ export class StrategistAgent {
       preferredFormat: input.brandBrief.format,
       topicHint: input.topicHint || null,
       recentTopicsToAvoid: recentTopics,
+      bestPerforming,
       avoidedTopicsCount: recentTopics.length,
     });
 

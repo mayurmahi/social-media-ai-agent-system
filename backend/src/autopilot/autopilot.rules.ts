@@ -6,7 +6,13 @@ export function upcomingSlots(freq: string, time: string, now = new Date()): Dat
   const m = time.match(/(\d{1,2}):(\d{2})/);
   const hour = m ? Number(m[1]) : 18;
   const minute = m ? Number(m[2]) : 0;
-  const days = /daily/i.test(freq) ? [0, 1, 2, 3, 4, 5, 6]
+  // "Manual" = the user picks dates; "Mon,Wed,Fri" = chosen days; older values still work.
+  if (/manual/i.test(freq)) return [];
+  const picked = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+    .map((d, i) => (new RegExp(`\\b${d}\\b`, 'i').test(freq) ? i : -1))
+    .filter((i) => i >= 0);
+  const days = picked.length ? picked
+    : /daily/i.test(freq) ? [0, 1, 2, 3, 4, 5, 6]
     : /^5/.test(freq) ? [1, 2, 3, 4, 5] : [1, 3, 5];
   const ist = new Date(now.getTime() + IST);
   const slots: Date[] = [];

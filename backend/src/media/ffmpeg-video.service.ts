@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { StorageService, StoredFileResult } from './storage.service';
+import { synthesize } from './tts';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ffmpegStatic = require('ffmpeg-static');
@@ -29,6 +30,8 @@ export interface RenderReelParams {
   brandColorHex?: string;
   slides: RenderSlideInput[];
   feedback?: string;
+  voiceover?: boolean;
+  language?: string;
 }
 
 export interface RenderReelResult {
@@ -235,12 +238,27 @@ export class FfmpegVideoService {
 
       let totalDuration = 0;
 
+      // Voice per slide, so speech stays in sync with the on-screen text.
+      let voices: Array<{ file: string; sec: number }> = [];
+      if (params.voiceover) {
+        try {
+          for (let i = 0; i < params.slides.length; i++) {
+            const file = path.join(workDir, `voice-${i}.mp3`);
+            const s = params.slides[i];
+            await synthesize(`${s.headline}. ${s.body}`, path.join(workDir, `voice-${i}.txt`), file, params.language);
+            voices.push({ file, sec: (await this.probeVideo(file)).durationSec });
+          }
+        } catch (err: any) {
+          this.logger.warn(`Voiceover failed, rendering silent video: ${err?.message}`);
+          voices = [];
+        }
+      }
+
       for (let i = 0; i < params.slides.length; i++) {
         const slide = params.slides[i];
-        const sec = Math.max(
-          2,
-          Math.min(8, Math.round((slide.durationSec || 4) * paceFactor)),
-        );
+        const sec = voices.length
+          ? Math.min(20, Math.ceil(voices[i].sec + 0.4))
+          : Math.max(2, Math.min(8, Math.round((slide.durationSec || 4) * paceFactor)));
         const frames = sec * 25;
         totalDuration += sec;
 
@@ -313,15 +331,20 @@ export class FfmpegVideoService {
         args.push('-i', logoPath);
       }
 
-      const audioInputIdx = nextInputIdx++;
-      args.push(
-        '-f',
-        'lavfi',
-        '-t',
-        String(totalDuration),
-        '-i',
-        'anullsrc=channel_layout=stereo:sample_rate=44100',
-      );
+      let audioMap: string;
+      if (voices.length) {
+        voices.forEach((v, i) => {
+          args.push('-i', v.file);
+          filterParts.push(
+            `[${nextInputIdx++}:a]aresample=44100,apad,atrim=0:${scenesOut[i].durationSec},asetpts=PTS-STARTPTS[a${i}]`,
+          );
+        });
+        filterParts.push(`${voices.map((_, i) => `[a${i}]`).join('')}concat=n=${voices.length}:v=0:a=1[aout]`);
+        audioMap = '[aout]';
+      } else {
+        audioMap = `${nextInputIdx++}:a`;
+        args.push('-f', 'lavfi', '-t', String(totalDuration), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+      }
 
       filterParts.push(
         `${concatLabels.join('')}concat=n=${params.slides.length}:v=1:a=0[vcat]`,
@@ -342,7 +365,7 @@ export class FfmpegVideoService {
         '-map',
         finalVideoLabel,
         '-map',
-        `${audioInputIdx}:a`,
+        audioMap,
         '-c:v',
         'libx264',
         '-preset',

@@ -1,12 +1,14 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { AppHeader } from "@/components/AppHeader";
 import {
   CommentReplyDto,
   CompanyDto,
+  UsageQuotaDto,
   approveCommentReply,
+  getSocialUsage,
   ignoreCommentReply,
   listCompanies,
   listEngageComments,
@@ -14,122 +16,32 @@ import {
   updateCommentDraft,
 } from "@/lib/api";
 
-function EngageCommentCard({
-  comment,
-  busy,
-  onSaveDraft,
-  onApprove,
-  onIgnore,
-}: {
-  comment: CommentReplyDto;
-  busy: boolean;
-  onSaveDraft: (id: string, draftReply: string) => Promise<void>;
-  onApprove: (id: string, draftReply: string) => Promise<void>;
-  onIgnore: (id: string) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState(comment.draftReply);
-  const [savedNotice, setSavedNotice] = useState("");
-  const isLocked = comment.status === "replied";
-  const isDirty = draft.trim() !== comment.draftReply.trim();
+function hueFor(s: string): number {
+  let h = 7;
+  for (let i = 0; i < s.length; i++) {
+    h = (h * 31 + s.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h) % 360;
+}
 
-  return (
-    <div className={`studio-card st-${comment.status}`}>
-      <div className="eng-meta">
-        <div className="eng-author">
-          <b>{comment.authorName}</b>
-          <span className="eng-plat">{comment.platform}</span>
-          {comment.postTitle && (
-            <small title={comment.postTitle}>{comment.postTitle}</small>
-          )}
-        </div>
-        <div className="eng-meta-r">
-          {comment.commentUrl && (
-            <a
-              href={comment.commentUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="skip-link"
-              style={{ fontSize: "12px" }}
-            >
-              ↗ View on YouTube
-            </a>
-          )}
-          <span className={`eng-status st-${comment.status}`}>
-            {comment.status === "pending_approval"
-              ? "Needs OK"
-              : comment.status === "replied"
-                ? "Replied ✓"
-                : comment.status === "ignored"
-                  ? "Ignored"
-                  : "Failed"}
-          </span>
-        </div>
-      </div>
+function avatarStyle(author: string): React.CSSProperties {
+  const h = hueFor(author || "Viewer");
+  return {
+    background: `hsl(${h} 85% 92%)`,
+    color: `hsl(${h} 55% 32%)`,
+  };
+}
 
-      <p className="eng-comment">&ldquo;{comment.commentText}&rdquo;</p>
+function initialFor(author: string): string {
+  return (author.replace(/^@/, "").trim()[0] || "?").toUpperCase();
+}
 
-      <div>
-        <label
-          htmlFor={`eng-draft-${comment.id}`}
-          className="studio-sec-title"
-          style={{ display: "block", marginBottom: "6px" }}
-        >
-          AI Draft Reply
-        </label>
-        <textarea
-          id={`eng-draft-${comment.id}`}
-          className="studio-textarea"
-          rows={3}
-          value={draft}
-          disabled={isLocked || busy}
-          onChange={(e) => {
-            setSavedNotice("");
-            setDraft(e.target.value);
-          }}
-        />
-      </div>
-
-      {comment.error && <p className="login-err">{comment.error}</p>}
-      {savedNotice && <p className="fhint-ok">{savedNotice}</p>}
-
-      {!isLocked && (
-        <div className="eng-actions">
-          {comment.status !== "ignored" && (
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={busy}
-              onClick={() => void onIgnore(comment.id)}
-            >
-              Ignore
-            </button>
-          )}
-          {isDirty && (
-            <button
-              type="button"
-              className="btn-save-cap"
-              style={{ height: "38px", padding: "0 14px", borderRadius: "999px" }}
-              disabled={busy || draft.trim().length < 2}
-              onClick={async () => {
-                await onSaveDraft(comment.id, draft.trim());
-                setSavedNotice("Draft saved");
-              }}
-            >
-              Save Draft
-            </button>
-          )}
-          <button
-            type="button"
-            className="studio-btn-green"
-            disabled={busy || draft.trim().length < 2}
-            onClick={() => void onApprove(comment.id, draft.trim())}
-          >
-            {busy ? "Sending..." : "Approve & Send Reply ✓"}
-          </button>
-        </div>
-      )}
-    </div>
-  );
+function relTime(iso: string): string {
+  const sec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (sec < 60) return "now";
+  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h`;
+  return `${Math.floor(sec / 86400)}d`;
 }
 
 function EngageWorkspaceInner() {
@@ -139,35 +51,52 @@ function EngageWorkspaceInner() {
   const [companies, setCompanies] = useState<CompanyDto[]>([]);
   const [companyId, setCompanyId] = useState<string>("");
   const [comments, setComments] = useState<CommentReplyDto[]>([]);
-  const [filter, setFilter] = useState<"all" | "pending_approval" | "replied">(
-    "all"
-  );
+  const [usageQuota, setUsageQuota] = useState<UsageQuotaDto | null>(null);
+  const [filter, setFilter] = useState<
+    "all" | "pending_approval" | "replied" | "ignored"
+  >("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => Date.now());
+  const [syncedAgoMin, setSyncedAgoMin] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setSyncedAgoMin(Math.floor((Date.now() - lastSyncedAt) / 60000));
+    }, 15000);
+    return () => clearInterval(id);
+  }, [lastSyncedAt]);
 
   useEffect(() => {
     let cancelled = false;
-    listCompanies()
-      .then(async (list) => {
+    Promise.all([listCompanies(), getSocialUsage().catch(() => null)])
+      .then(async ([list, usage]) => {
         if (cancelled) return;
         setCompanies(list);
+        setUsageQuota(usage);
         if (list.length === 0) {
           setLoading(false);
           return;
         }
-        const chosen =
-          list.find((c) => c.id === initialCompanyId) ?? list[0];
+        const chosen = list.find((c) => c.id === initialCompanyId) ?? list[0];
         setCompanyId(chosen.id);
         const rows = await listEngageComments(chosen.id);
-        if (!cancelled) setComments(rows);
+        if (!cancelled) {
+          setComments(rows);
+          if (rows.length > 0) {
+            setSelectedId(rows[0].id);
+            setDraft(rows[0].draftReply);
+          }
+        }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : "Could not load comments"
-          );
+          setError(err instanceof Error ? err.message : "Could not load comments");
         }
       })
       .finally(() => {
@@ -178,6 +107,14 @@ function EngageWorkspaceInner() {
     };
   }, [initialCompanyId]);
 
+  const handleSelectComment = (c: CommentReplyDto) => {
+    setSelectedId(c.id);
+    setDraft(c.draftReply);
+    setMobileOpen(true);
+    setError("");
+    setNotice("");
+  };
+
   const handleCompanyChange = async (nextId: string) => {
     setCompanyId(nextId);
     setError("");
@@ -186,6 +123,13 @@ function EngageWorkspaceInner() {
     try {
       const rows = await listEngageComments(nextId);
       setComments(rows);
+      if (rows.length > 0) {
+        setSelectedId(rows[0].id);
+        setDraft(rows[0].draftReply);
+      } else {
+        setSelectedId(null);
+        setDraft("");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load comments");
     } finally {
@@ -201,11 +145,19 @@ function EngageWorkspaceInner() {
     try {
       const res = await syncEngageComments(companyId);
       setComments(res.comments);
+      setLastSyncedAt(Date.now());
+      setSyncedAgoMin(0);
+      if (res.comments.length > 0) {
+        const currentStill = res.comments.find((c) => c.id === selectedId);
+        const target = currentStill ?? res.comments[0];
+        setSelectedId(target.id);
+        setDraft(target.draftReply);
+      }
       setNotice(
         res.syncedCount > 0
           ? `Fetched ${res.syncedCount} new viewer comment${
               res.syncedCount === 1 ? "" : "s"
-            } and drafted AI replies.`
+            } & auto-replied.`
           : "No new unreplied viewer comments found."
       );
     } catch (err) {
@@ -215,156 +167,348 @@ function EngageWorkspaceInner() {
     }
   };
 
+  const handleSaveDraft = async () => {
+    if (!selectedComment || draft.trim().length < 2) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await updateCommentDraft(selectedComment.id, draft.trim());
+      setComments((prev) =>
+        prev.map((row) => (row.id === updated.id ? updated : row))
+      );
+      setDraft(updated.draftReply);
+      setNotice("Draft saved ✓");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save draft");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!selectedComment || draft.trim().length < 2) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await approveCommentReply(selectedComment.id, draft.trim());
+      setComments((prev) =>
+        prev.map((row) => (row.id === updated.id ? updated : row))
+      );
+      setDraft(updated.draftReply);
+      setNotice(`Reply sent to ${selectedComment.platform} ✓`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send reply");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleIgnore = async () => {
+    if (!selectedComment) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await ignoreCommentReply(selectedComment.id);
+      setComments((prev) =>
+        prev.map((row) => (row.id === updated.id ? updated : row))
+      );
+      setNotice("Comment ignored.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to ignore comment");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeCompany = companies.find((c) => c.id === companyId) ?? null;
+  const logoAsset = activeCompany?.assets.find((a) => a.type === "logo");
   const pendingCount = comments.filter(
     (c) => c.status === "pending_approval"
   ).length;
   const repliedCount = comments.filter((c) => c.status === "replied").length;
+  const ignoredCount = comments.filter((c) => c.status === "ignored").length;
+
   const visible =
     filter === "all" ? comments : comments.filter((c) => c.status === filter);
+  const selectedComment =
+    visible.find((c) => c.id === selectedId) ?? visible[0] ?? null;
+
+  const isLocked = selectedComment?.status === "replied";
+  const isDirty =
+    Boolean(selectedComment) &&
+    draft.trim() !== (selectedComment?.draftReply || "").trim();
+
+  const dotClass = (st: CommentReplyDto["status"]) =>
+    st === "replied" ? "done" : st === "ignored" ? "ign" : "need";
+  const statusLabel = (st: CommentReplyDto["status"]) =>
+    st === "replied"
+      ? "Replied"
+      : st === "ignored"
+        ? "Ignored"
+        : st === "failed"
+          ? "Failed"
+          : "Needs OK";
 
   return (
-    <div className="studio-shell">
-      <div className="studio-topbar">
-        <div className="studio-topbar-l">
-          <Link href="/" className="studio-back">
-            ← Back to Orbit
-          </Link>
+    <div className="wrap">
+      {/* Sticky top header + Engage title + Fetch + Filters */}
+      <div className="eng-sticky-top">
+        <AppHeader
+          active="engage"
+          companyId={companyId}
+          companyName={activeCompany?.name}
+          logoUrl={logoAsset?.urlOrPath}
+          pendingEngageCount={pendingCount}
+          savedAccounts={activeCompany?.socialAccounts || []}
+          companies={companies}
+          onSelectCompany={(id) => void handleCompanyChange(id)}
+          usageQuota={usageQuota}
+        />
+
+        <div className="eng-top">
           <div>
-            <h1 className="studio-title">6 Engage · Comment Replies</h1>
-            <p className="studio-sub">
-              Fetch viewer comments via Zernio, review Groq AI drafts, and reply
-              only after your Approve.
-            </p>
+            <h1>Engage</h1>
+            <div className="eng-sync" title="Auto-sync every 3 minutes">
+              <i />
+              <span>
+                {syncedAgoMin < 1
+                  ? "Synced just now"
+                  : `Synced ${syncedAgoMin}m ago`}{" "}
+                · Auto-sync every 3 min
+              </span>
+            </div>
+          </div>
+
+          <div className="actions">
+            {companies.length > 1 && (
+              <select
+                className="input"
+                style={{ width: "160px", padding: "7px 14px", borderRadius: "99px" }}
+                value={companyId}
+                onChange={(e) => void handleCompanyChange(e.target.value)}
+              >
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy || !companyId}
+              onClick={() => void handleSync()}
+            >
+              {busy ? "Fetching..." : "↻ Fetch new comments"}
+            </button>
           </div>
         </div>
-        <div className="studio-topbar-r">
-          {companies.length > 0 && (
-            <select
-              className="company-sel"
-              style={{ width: "160px", height: "36px" }}
-              value={companyId}
-              onChange={(e) => void handleCompanyChange(e.target.value)}
-            >
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
+
+        <div className="eng-filters" role="group" aria-label="Filter comments">
           <button
             type="button"
-            className="studio-btn-primary"
-            disabled={busy || !companyId}
-            onClick={() => void handleSync()}
+            aria-pressed={filter === "all"}
+            onClick={() => setFilter("all")}
           >
-            {busy ? "Syncing..." : "↻ Fetch & Draft New Comments"}
+            All<em>{comments.length}</em>
           </button>
+          <button
+            type="button"
+            className="nd"
+            aria-pressed={filter === "pending_approval"}
+            onClick={() => setFilter("pending_approval")}
+          >
+            Needs OK<em>{pendingCount}</em>
+          </button>
+          <button
+            type="button"
+            aria-pressed={filter === "replied"}
+            onClick={() => setFilter("replied")}
+          >
+            Replied<em>{repliedCount}</em>
+          </button>
+          {ignoredCount > 0 && (
+            <button
+              type="button"
+              aria-pressed={filter === "ignored"}
+              onClick={() => setFilter("ignored")}
+            >
+              Ignored<em>{ignoredCount}</em>
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="chips">
-        <button
-          type="button"
-          className={`chip${filter === "all" ? " on" : ""}`}
-          onClick={() => setFilter("all")}
-        >
-          All ({comments.length})
-        </button>
-        <button
-          type="button"
-          className={`chip${filter === "pending_approval" ? " on" : ""}`}
-          onClick={() => setFilter("pending_approval")}
-        >
-          Needs OK ({pendingCount})
-        </button>
-        <button
-          type="button"
-          className={`chip${filter === "replied" ? " on" : ""}`}
-          onClick={() => setFilter("replied")}
-        >
-          Replied ({repliedCount})
-        </button>
-      </div>
-
-      {notice && <p className="fhint-ok">{notice}</p>}
-      {error && <p className="login-err">{error}</p>}
-
-      {loading ? (
-        <div className="studio-card">
-          <p className="fhint">Loading comments...</p>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="studio-card">
-          <div className="eng-empty">
-            No comments in this view. Click{" "}
-            <b>↻ Fetch &amp; Draft New Comments</b> above to pull recent
-            YouTube/social comments.
-          </div>
-        </div>
-      ) : (
-        <div className="eng-page-list">
-          {visible.map((c) => (
-            <EngageCommentCard
-              key={`${c.id}-${c.draftReply}-${c.status}`}
-              comment={c}
-              busy={busy}
-              onSaveDraft={async (id, draftReply) => {
-                setBusy(true);
-                setError("");
-                try {
-                  const updated = await updateCommentDraft(id, draftReply);
-                  setComments((prev) =>
-                    prev.map((row) => (row.id === id ? updated : row))
-                  );
-                } catch (err) {
-                  setError(
-                    err instanceof Error ? err.message : "Failed to save draft"
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              onApprove={async (id, draftReply) => {
-                setBusy(true);
-                setError("");
-                setNotice("");
-                try {
-                  const updated = await approveCommentReply(id, draftReply);
-                  setComments((prev) =>
-                    prev.map((row) => (row.id === id ? updated : row))
-                  );
-                  setNotice(`Reply posted to ${c.platform} (${c.authorName}) ✓`);
-                } catch (err) {
-                  setError(
-                    err instanceof Error ? err.message : "Failed to send reply"
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              onIgnore={async (id) => {
-                setBusy(true);
-                setError("");
-                try {
-                  const updated = await ignoreCommentReply(id);
-                  setComments((prev) =>
-                    prev.map((row) => (row.id === id ? updated : row))
-                  );
-                } catch (err) {
-                  setError(
-                    err instanceof Error
-                      ? err.message
-                      : "Failed to ignore comment"
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            />
-          ))}
-        </div>
+      {notice && (
+        <p className="msg-ok" style={{ marginBottom: "10px" }}>
+          {notice}
+        </p>
       )}
+      {error && (
+        <p className="msg-err" style={{ marginBottom: "10px" }}>
+          {error}
+        </p>
+      )}
+
+      {/* 2-Pane Comment Inbox */}
+      <div className={`eng-panes setup-glass${mobileOpen ? " open" : ""}`}>
+        <div className="eng-list">
+          {loading ? (
+            <div className="eng-empty">Loading comments...</div>
+          ) : visible.length === 0 ? (
+            <div className="eng-empty">
+              No comments here. Click Fetch new comments above.
+            </div>
+          ) : (
+            visible.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="eng-it"
+                aria-current={selectedComment?.id === c.id ? "true" : undefined}
+                onClick={() => handleSelectComment(c)}
+              >
+                <span className="eng-av" style={avatarStyle(c.authorName)}>
+                  {initialFor(c.authorName)}
+                </span>
+                <span className="eng-m">
+                  <span className="eng-l1">
+                    <b>{c.authorName}</b>
+                    <time>{relTime(c.createdAt)}</time>
+                    <i className={`eng-dot ${dotClass(c.status)}`} />
+                  </span>
+                  <p>&ldquo;{c.commentText}&rdquo;</p>
+                  <span className="eng-vid">
+                    <span className="eng-yt">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M9.5 6.5v11l9-5.5z" />
+                      </svg>
+                    </span>
+                    <span>{c.postTitle || c.platform}</span>
+                  </span>
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+
+        <section className="eng-det" aria-live="polite">
+          {!selectedComment ? (
+            <div className="eng-empty">Pick a comment to view or reply</div>
+          ) : (
+            <>
+              <div className="eng-dh">
+                <button
+                  type="button"
+                  className="eng-back"
+                  aria-label="Back"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  ←
+                </button>
+                <span
+                  className="eng-av"
+                  style={avatarStyle(selectedComment.authorName)}
+                >
+                  {initialFor(selectedComment.authorName)}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <b>{selectedComment.authorName}</b>
+                  <div className="eng-vid">
+                    <span className="eng-yt">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M9.5 6.5v11l9-5.5z" />
+                      </svg>
+                    </span>
+                    <span>
+                      {selectedComment.postTitle || selectedComment.platform}
+                    </span>
+                  </div>
+                </div>
+                <span
+                  className={`badge ${
+                    selectedComment.status === "replied"
+                      ? "ok"
+                      : selectedComment.status === "ignored"
+                        ? "mute"
+                        : selectedComment.status === "failed"
+                          ? "bad"
+                          : "warn"
+                  }`}
+                  style={{ marginLeft: "auto" }}
+                >
+                  {statusLabel(selectedComment.status)}
+                </span>
+              </div>
+
+              <div className="eng-chat">
+                <div className="eng-bub">
+                  &ldquo;{selectedComment.commentText}&rdquo;
+                </div>
+
+                <div className={`eng-me${isLocked ? " sent" : ""}`}>
+                  <div className="eng-tag">
+                    {isLocked ? "✓ Reply sent" : "✦ AI reply"}
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    readOnly={isLocked}
+                    aria-label="Reply"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
+                  {!isLocked && (
+                    <div className="eng-cnt">{draft.length}/500</div>
+                  )}
+                </div>
+
+                {selectedComment.error && (
+                  <p className="msg-err">{selectedComment.error}</p>
+                )}
+              </div>
+
+              {!isLocked && (
+                <div className="eng-act">
+                  {selectedComment.status !== "ignored" && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={busy}
+                      onClick={() => void handleIgnore()}
+                    >
+                      Ignore
+                    </button>
+                  )}
+                  {isDirty && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={busy || draft.trim().length < 2}
+                      onClick={() => void handleSaveDraft()}
+                    >
+                      Save draft
+                    </button>
+                  )}
+                  <span style={{ flex: 1 }} />
+                  <button
+                    type="button"
+                    className="btn ok"
+                    disabled={busy || draft.trim().length < 2}
+                    onClick={() => void handleApprove()}
+                  >
+                    {busy ? "Sending..." : "Approve & send ✓"}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -373,9 +517,9 @@ export default function EngagePage() {
   return (
     <Suspense
       fallback={
-        <div className="studio-shell">
-          <div className="studio-card">
-            <p className="fhint">Loading Engage workspace...</p>
+        <div className="wrap">
+          <div className="card">
+            <p className="msg-hint">Loading Engage...</p>
           </div>
         </div>
       }

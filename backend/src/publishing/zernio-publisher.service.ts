@@ -288,6 +288,22 @@ export class ZernioPublisher extends SocialPublisher {
     });
   }
 
+  async getPostMetrics(externalPostId: string) {
+    const data = await this.requestWithBackoff<any>({
+      method: 'GET',
+      url: '/analytics',
+      params: { postId: externalPostId },
+    });
+    const a = data?.analytics;
+    if (!a) return null;
+    return {
+      views: Number(a.views || a.impressions || 0),
+      likes: Number(a.likes || 0),
+      comments: Number(a.comments || 0),
+      shares: Number(a.shares || 0),
+    };
+  }
+
   async getMonthlyUsage(): Promise<UsageQuotaDto> {
     const startOfMonth = new Date();
     startOfMonth.setUTCDate(1);

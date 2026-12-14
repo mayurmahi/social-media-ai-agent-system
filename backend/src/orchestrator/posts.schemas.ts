@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const GeneratePostSchema = z.object({
   companyId: z.string().min(1, 'companyId is required'),
   topicHint: z.string().trim().max(160).optional(),
+  scheduledFor: z.string().datetime({ offset: true }).optional(),
 });
 
 export const UpdateCaptionsSchema = z.object({

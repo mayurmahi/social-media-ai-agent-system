@@ -3,6 +3,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { CommentReplyStatus } from '@prisma/client';
 import { BrandIntakeAgent } from '../agents/brand-intake.agent';
@@ -12,16 +14,66 @@ import { PrismaService } from '../database/prisma.service';
 import { SocialPublisher } from '../publishing/social-publisher.interface';
 
 @Injectable()
-export class EngageService {
+export class EngageService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EngageService.name);
   private readonly sendingLock = new Set<string>();
+  private syncTimer: NodeJS.Timeout | null = null;
+  private syncingAll = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly socialPublisher: SocialPublisher,
     private readonly brandIntake: BrandIntakeAgent,
     private readonly engageAgent: EngageAgent,
-  ) {}
+  ) { }
+
+  onModuleInit() {
+    if (
+      process.env.NODE_ENV === 'test' ||
+      process.env.DISABLE_ENGAGE_POLLER === 'true'
+    ) {
+      return;
+    }
+    const intervalMs = 3 * 60 * 1000;
+    this.syncTimer = setInterval(() => {
+      void this.syncAllCompanies();
+    }, intervalMs);
+    this.logger.log('Engage auto-sync enabled (every 3 minutes, auto-reply ON)');
+  }
+
+  onModuleDestroy() {
+    if (this.syncTimer) {
+      clearInterval(this.syncTimer);
+      this.syncTimer = null;
+    }
+  }
+
+  async syncAllCompanies(): Promise<void> {
+    if (this.syncingAll) return;
+    this.syncingAll = true;
+    try {
+      const companies = await this.prisma.company.findMany({
+        where: { zernioProfileId: { not: null } },
+        select: { id: true, name: true },
+      });
+      for (const co of companies) {
+        try {
+          const res = await this.syncAndDraftComments(co.id);
+          if (res.syncedCount > 0) {
+            this.logger.log(
+              `Auto-synced & auto-replied ${res.syncedCount} comment(s) for ${co.name}`,
+            );
+          }
+        } catch (err: any) {
+          this.logger.warn(
+            `Auto-sync failed for ${co.name}: ${redactSecrets(err?.message || 'error')}`,
+          );
+        }
+      }
+    } finally {
+      this.syncingAll = false;
+    }
+  }
 
   async listComments(companyId: string) {
     const company = await this.prisma.company.findUnique({
@@ -55,7 +107,8 @@ export class EngageService {
     const inboxPosts = await this.socialPublisher.listInboxPostsWithComments(
       company.zernioProfileId,
     );
-    const activePosts = inboxPosts.filter((p) => p.commentCount > 0);
+    // Zernio's commentCount can lag, so check recent videos even when it says 0.
+    const activePosts = inboxPosts.slice(0, 20);
     if (activePosts.length === 0) {
       return {
         syncedCount: 0,
@@ -92,7 +145,7 @@ export class EngageService {
           commentText: c.message,
         });
 
-        await this.prisma.commentReply.create({
+        const created = await this.prisma.commentReply.create({
           data: {
             companyId,
             externalAccountId: post.accountId,
@@ -109,6 +162,14 @@ export class EngageService {
           },
         });
         syncedCount += 1;
+
+        try {
+          await this.approveAndSend(created.id);
+        } catch (err: any) {
+          this.logger.warn(
+            `Auto-reply failed for comment ${created.id}: ${redactSecrets(err?.message || 'error')}`,
+          );
+        }
       }
     }
 

@@ -59,7 +59,18 @@ export interface CompanyDto {
 }
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}/api${path}`, init);
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
+    ...init,
+    credentials: "include",
+  });
+  if (
+    res.status === 401 &&
+    typeof window !== "undefined" &&
+    !path.startsWith("/auth/") &&
+    window.location.pathname !== "/login"
+  ) {
+    window.location.assign("/login");
+  }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {
@@ -72,6 +83,20 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(msg);
   }
   return res.json() as Promise<T>;
+}
+
+export function loginAdmin(username: string, password: string) {
+  return apiRequest<{ ok: boolean; authEnabled: boolean }>("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function logoutAdmin() {
+  return apiRequest<{ ok: boolean }>("/auth/logout", {
+    method: "GET",
+  });
 }
 
 export function listCompanies() {
@@ -204,16 +229,17 @@ export interface PostDto {
   rejectTarget: string | null;
   publishedUrls: Record<string, string> | null;
   error: string | null;
+  scheduledFor?: string | null;
   createdAt: string;
   updatedAt: string;
   logs: AgentLogDto[];
 }
 
-export function generatePost(companyId: string, topicHint?: string) {
+export function generatePost(companyId: string, topicHint?: string, scheduledFor?: string) {
   return apiRequest<PostDto>("/posts/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ companyId, topicHint }),
+    body: JSON.stringify({ companyId, topicHint, scheduledFor }),
   });
 }
 
@@ -451,4 +477,29 @@ export function companyDtoToYouConfig(company: CompanyDto): YouConfigItem[] {
       },
     },
   ];
+}
+
+export interface CalendarPostDto {
+  id: string;
+  status: PostDto["status"];
+  topic: string | null;
+  scheduledFor: string | null;
+  createdAt: string;
+}
+
+export interface AnalyticsDto {
+  total: number;
+  byStatus: Record<string, number>;
+  byChannel: Record<string, number>;
+  totals: { views: number; likes: number; comments: number; shares: number };
+  weekly: number[];
+  measured: number;
+}
+
+export function getCalendar(companyId: string) {
+  return apiRequest<CalendarPostDto[]>(`/posts/calendar?companyId=${encodeURIComponent(companyId)}`);
+}
+
+export function getAnalytics(companyId: string) {
+  return apiRequest<AnalyticsDto>(`/posts/analytics?companyId=${encodeURIComponent(companyId)}`);
 }

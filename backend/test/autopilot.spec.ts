@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { isSafeComment, shouldAutoApprove, upcomingSlots } from '../src/autopilot/autopilot.rules';
 import { isPrivateIp } from '../src/companies/autofill.service';
 
+describe('posting days from setup', () => {
+  const now = new Date('2026-12-11T00:00:00Z');
+  const days = (f: string) => upcomingSlots(f, '18:00', now).map((d) => d.getUTCDay()).sort();
+  it('uses chosen days and honours Manual', () => {
+    expect(days('Tue,Thu')).toEqual([2, 4]);
+    expect(days('Manual')).toEqual([]);
+    expect(days('3x / week')).toEqual([1, 3, 5]);
+  });
+});
+
 describe('autopilot rules', () => {
   const now = new Date('2026-12-10T06:00:00Z');
   it('builds IST slots', () => {

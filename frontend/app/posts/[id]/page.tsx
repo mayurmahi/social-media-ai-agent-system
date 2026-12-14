@@ -2,6 +2,8 @@
 
 import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AppHeader } from "@/components/AppHeader";
 import {
   API_BASE_URL,
   CompanyDto,
@@ -9,9 +11,12 @@ import {
   approvePost,
   getCompany,
   getPost,
+  getSocialUsage,
+  listPosts,
   rejectPost,
   retryPost,
   updatePostCaptions,
+  UsageQuotaDto,
 } from "@/lib/api";
 
 type PlatformTab = "youtube" | "instagram" | "linkedin";
@@ -44,6 +49,7 @@ function PostStudioEditor({
     instagram: post.captions?.instagram || "",
     linkedin: post.captions?.linkedin || "",
   });
+  const [customOpen, setCustomOpen] = useState(false);
   const [publishMode, setPublishMode] = useState<"now" | "schedule">("now");
   const [scheduleInput, setScheduleInput] = useState(() =>
     defaultScheduleDateTime(company?.brandProfile?.preferredTime)
@@ -77,19 +83,8 @@ function PostStudioEditor({
       hashtags?: string[];
     }
     | undefined;
-  const video = scriptJson.video as
-    | { note?: string; width?: number; height?: number; durationSec?: number }
-    | undefined;
-  const qa = scriptJson.qa as
-    | {
-      passed?: boolean;
-      recommendedSlotIst?: string;
-      warnings?: string[];
-      checks?: Array<{ name: string; ok: boolean; detail: string }>;
-    }
-    | undefined;
-  const qaFailedChecks = (qa?.checks || []).filter((c) => !c.ok);
-  const qaWarnings = qa?.warnings || [];
+  const video = scriptJson.video as { note?: string } | undefined;
+  const qa = scriptJson.qa as { recommendedSlotIst?: string } | undefined;
 
   const videoSrc = post.videoPath
     ? post.videoPath.startsWith("http")
@@ -206,212 +201,200 @@ function PostStudioEditor({
     }
   };
 
+  const done = post.status === "published";
+
   return (
-    <div className="studio-grid">
-      <div className="studio-card">
-        <p className="studio-sec-title">Rendered 9:16 Video</p>
-        {videoSrc ? (
-          <div className="studio-video-wrap">
+    <div className="studio">
+      <div className="card">
+        <div className="card-title">
+          <span>Video preview</span>
+        </div>
+        <div className="phone">
+          {videoSrc ? (
             <video src={videoSrc} controls playsInline preload="metadata" />
-          </div>
-        ) : (
-          <div className="eng-empty">
-            Video is still rendering or in storyboard mode.
-          </div>
-        )}
-        {video?.note && <p className="fhint">{video.note}</p>}
-
-        {copy?.voiceoverScript && (
-          <div>
-            <p className="studio-sec-title" style={{ marginBottom: "6px" }}>
-              Voiceover Script
-            </p>
-            <p
-              style={{
-                margin: 0,
-                fontSize: "12.5px",
-                color: "#e2d4f4",
-                lineHeight: 1.5,
-              }}
-            >
-              {copy.voiceoverScript}
-            </p>
-          </div>
-        )}
-
-        {Array.isArray(copy?.slides) && copy.slides.length > 0 && (
-          <div className="studio-scene-list">
-            <p className="studio-sec-title">Scenes ({copy.slides.length})</p>
-            {copy.slides.map((s) => (
-              <div key={s.index} className="studio-scene">
-                <b>
-                  <span>
-                    {s.index}. {s.headline}
-                  </span>
-                  <span style={{ color: "#fbbf24" }}>{s.durationSec}s</span>
-                </b>
-                <p>{s.body}</p>
+          ) : (
+            <>
+              <span className="tag">9:16 storyboard</span>
+              <div className="hook">{copy?.title || post.topic || "Rendering..."}</div>
+              <div className="scenes">
+                {(copy?.slides || []).slice(0, 3).map((s) => (
+                  <div key={s.index} className="scene">
+                    <b>{s.durationSec}s</b>
+                    <span>{s.headline}</span>
+                  </div>
+                ))}
               </div>
-            ))}
+            </>
+          )}
+        </div>
+        {video?.note && (
+          <p className="msg-hint" style={{ marginTop: "8px" }}>
+            {video.note}
+          </p>
+        )}
+
+        {post.logs && post.logs.length > 0 && (
+          <div className="agent-log">
+            {post.logs
+              .filter((l) => l.agent !== "HumanReview")
+              .slice(-5)
+              .map((l) => (
+                <div key={l.id}>
+                  <span
+                    className={`dot${l.status === "failed"
+                      ? " bad"
+                      : l.status === "started"
+                        ? " warn"
+                        : ""
+                      }`}
+                  />
+                  <span>{l.agent}</span>
+                  <time>
+                    {l.durationMs ? `${(l.durationMs / 1000).toFixed(1)}s` : l.status}
+                  </time>
+                </div>
+              ))}
           </div>
         )}
       </div>
 
-      <div className="studio-card">
-        {copy?.hook && (
-          <div className="apr-summary-pill">
-            <b>{copy.title || post.topic}</b>
-            <small>{copy.hook}</small>
-            {copy.hashtags && copy.hashtags.length > 0 && (
-              <div className="apr-tags">{copy.hashtags.join(" ")}</div>
+      <div className="card">
+        <div className="card-title">
+          <span>
+            Platform captions · {qa?.recommendedSlotIst || "18:00 IST"}
+          </span>
+        </div>
+
+        <div className="seg" role="tablist">
+          {(
+            [
+              { id: "youtube", label: "YouTube", color: "var(--a-content)" },
+              { id: "instagram", label: "Instagram", color: "#d6368b" },
+              { id: "linkedin", label: "LinkedIn", color: "#1f6fb5" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={platform === tab.id}
+              style={{ "--c": tab.color } as React.CSSProperties}
+              onClick={() => setPlatform(tab.id)}
+            >
+              <i />
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="cap-meta">
+          <span style={{ textTransform: "capitalize" }}>{platform} caption</span>
+          <span>{captions[platform].length} chars</span>
+        </div>
+
+        <textarea
+          className="input"
+          style={{ minHeight: "170px" }}
+          aria-label="Caption"
+          value={captions[platform]}
+          onChange={(e) => {
+            setNotice("");
+            const val = e.target.value;
+            setCaptions((prev) => ({ ...prev, [platform]: val }));
+          }}
+        />
+
+        <div style={{ marginTop: "10px", display: "flex", gap: "8px", alignItems: "center" }}>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={!isDirty || busy}
+            onClick={() => void handleSaveCaptions()}
+          >
+            {busy ? "Saving..." : "Save caption edits"}
+          </button>
+          {isDirty && <span className="msg-hint">Unsaved edits</span>}
+        </div>
+
+        {!done && (
+          <div className="publish-box">
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <span className="lbl">
+                {publishMode === "schedule"
+                  ? `Scheduled (IST): ${scheduleInput.replace("T", " ")}`
+                  : `Immediate publish (${company?.brandProfile?.preferredTime || "18:00"} IST default)`}
+              </span>
+              <button
+                type="button"
+                className="btn sm"
+                aria-expanded={customOpen}
+                onClick={() => setCustomOpen((v) => !v)}
+              >
+                Change for this post (optional)
+              </button>
+            </div>
+            {customOpen && (
+              <div className="row">
+                <div className="seg">
+                  <button
+                    type="button"
+                    aria-pressed={publishMode === "now"}
+                    onClick={() => {
+                      setError("");
+                      setPublishMode("now");
+                    }}
+                  >
+                    Post now
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={publishMode === "schedule"}
+                    onClick={() => {
+                      setError("");
+                      setPublishMode("schedule");
+                    }}
+                  >
+                    Schedule
+                  </button>
+                </div>
+                {publishMode === "schedule" && (
+                  <input
+                    className="input"
+                    type="datetime-local"
+                    style={{ width: "auto" }}
+                    value={scheduleInput}
+                    onChange={(e) => setScheduleInput(e.target.value)}
+                    aria-label="Schedule time (IST)"
+                  />
+                )}
+              </div>
             )}
           </div>
         )}
 
-        {qa && (qa.passed === false || qaWarnings.length > 0) && (
-          <div className="qa-warn" role="alert">
-            <b>
-              QA {qa.passed === false ? "found problems" : "notes"} — review before approving
-            </b>
-            <ul>
-              {qaFailedChecks.map((c) => (
-                <li key={c.name}>{c.name.replace(/_/g, " ")}: {c.detail}</li>
-              ))}
-              {qaWarnings.map((w, i) => (
-                <li key={`w${i}`}>{w}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <div>
-          <p className="studio-sec-title" style={{ marginBottom: "8px" }}>
-            Platform Captions ({qa?.recommendedSlotIst || "18:00 IST"})
-          </p>
-          <div className="apr-tabs" role="tablist">
-            {(
-              [
-                { id: "youtube", label: "YouTube", color: "#ff4458" },
-                { id: "instagram", label: "Instagram", color: "#ff6b9d" },
-                { id: "linkedin", label: "LinkedIn", color: "#60a5fa" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={platform === tab.id}
-                className={`apr-tab${platform === tab.id ? " on" : ""}`}
-                style={{ "--tc": tab.color } as React.CSSProperties}
-                onClick={() => setPlatform(tab.id)}
-              >
-                <i />
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="apr-cap-head" style={{ marginBottom: "6px" }}>
-            <label
-              htmlFor="studioCaptionInput"
-              style={{ fontSize: "12px", color: "var(--mu)" }}
-            >
-              {platform.charAt(0).toUpperCase() + platform.slice(1)} Caption
-            </label>
-            <small style={{ color: "var(--mu)" }}>
-              {captions[platform].length} chars
-            </small>
-          </div>
-          <textarea
-            id="studioCaptionInput"
-            className="studio-textarea"
-            rows={7}
-            value={captions[platform]}
-            onChange={(e) => {
-              setNotice("");
-              const val = e.target.value;
-              setCaptions((prev) => ({ ...prev, [platform]: val }));
-            }}
-          />
-          <div className="apr-edit-row" style={{ marginTop: "8px" }}>
-            <button
-              type="button"
-              className="btn-save-cap"
-              disabled={!isDirty || busy}
-              onClick={() => void handleSaveCaptions()}
-            >
-              {busy ? "Saving..." : "Save caption edits"}
-            </button>
-            {isDirty && <span className="fhint">Unsaved edits</span>}
-          </div>
-        </div>
-
-        <div className="apr-publish-mode">
-          <p className="studio-sec-title" style={{ marginBottom: "8px" }}>
-            When to publish
-          </p>
-          <div className="chips">
-            <button
-              type="button"
-              className={`chip${publishMode === "now" ? " on" : ""}`}
-              onClick={() => {
-                setError("");
-                setPublishMode("now");
-              }}
-            >
-              ⚡ Post Now (Turant)
-            </button>
-            <button
-              type="button"
-              className={`chip${publishMode === "schedule" ? " on" : ""}`}
-              onClick={() => {
-                setError("");
-                setPublishMode("schedule");
-              }}
-            >
-              🕒 Schedule (IST)
-            </button>
-          </div>
-          {publishMode === "schedule" && (
-            <div className="apr-sched-row">
-              <label htmlFor="studioSchedInput">
-                Publish Date &amp; Time (IST)
-              </label>
-              <input
-                id="studioSchedInput"
-                type="datetime-local"
-                className="fin"
-                value={scheduleInput}
-                onChange={(e) => setScheduleInput(e.target.value)}
-              />
-            </div>
-          )}
-        </div>
-
         {rejectOpen && (
-          <div className="apr-reject-box">
+          <div className="publish-box" style={{ marginTop: "12px" }}>
             <div className="chips">
               <button
                 type="button"
-                className={`chip${rejectTarget === "copywriter" ? " on" : ""}`}
+                className="chip"
+                aria-pressed={rejectTarget === "copywriter"}
                 onClick={() => setRejectTarget("copywriter")}
               >
                 Fix text (Copywriter only)
               </button>
               <button
                 type="button"
-                className={`chip${rejectTarget === "video_producer" ? " on" : ""
-                  }`}
+                className="chip"
+                aria-pressed={rejectTarget === "video_producer"}
                 onClick={() => setRejectTarget("video_producer")}
               >
                 Fix video (VideoProducer only)
               </button>
             </div>
-            <div className="drive-row" style={{ marginTop: "8px" }}>
+            <div style={{ display: "flex", gap: "8px" }}>
               <input
                 type="text"
-                className="fin"
+                className="input"
                 placeholder={
                   rejectTarget === "copywriter"
                     ? "e.g. Make hook punchier, shorter CTA"
@@ -422,7 +405,7 @@ function PostStudioEditor({
               />
               <button
                 type="button"
-                className="btn-rej-send"
+                className="btn bad sm"
                 disabled={busy}
                 onClick={() => void handleReject()}
               >
@@ -432,35 +415,44 @@ function PostStudioEditor({
           </div>
         )}
 
-        {post.error && <p className="login-err">{post.error}</p>}
-        {error && <p className="login-err">{error}</p>}
-        {notice && <p className="fhint-ok">{notice}</p>}
+        {post.error && (
+          <p className="msg-err" style={{ marginTop: "10px" }}>
+            {post.error}
+          </p>
+        )}
+        {error && (
+          <p className="msg-err" style={{ marginTop: "10px" }}>
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="msg-ok" style={{ marginTop: "10px" }}>
+            {notice}
+          </p>
+        )}
 
         {post.publishedUrls && Object.keys(post.publishedUrls).length > 0 && (
-          <div className="pub-links">
-            <b>Live Published Links</b>
-            <div className="chips">
-              {Object.entries(post.publishedUrls).map(([plat, url]) => (
-                <a
-                  key={plat}
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="chip on"
-                >
-                  ↗ Watch on {plat}
-                </a>
-              ))}
-            </div>
+          <div className="chips" style={{ marginTop: "12px" }}>
+            {Object.entries(post.publishedUrls).map(([plat, url]) => (
+              <a
+                key={plat}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn sm ok"
+              >
+                ↗ Watch on {plat}
+              </a>
+            ))}
           </div>
         )}
 
-        <div className="studio-actions-bar">
+        <div className="approve-bar">
           {post.status === "failed" ? (
             <>
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn"
                 disabled={busy}
                 onClick={() => setRejectOpen((v) => !v)}
               >
@@ -468,42 +460,40 @@ function PostStudioEditor({
               </button>
               <button
                 type="button"
-                className="studio-btn-primary"
+                className="btn primary"
                 disabled={busy}
                 onClick={() => void handleRetry()}
               >
-                {busy ? "Retrying..." : "Retry Failed Step ↻"}
+                {busy ? "Retrying..." : "Retry failed step ↻"}
               </button>
             </>
+          ) : done ? (
+            <p className="msg-hint">
+              Published {new Date(post.updatedAt).toLocaleDateString("en-GB")}.
+            </p>
           ) : (
             <>
               <button
                 type="button"
-                className="btn-ghost"
-                disabled={
-                  busy ||
-                  post.status === "published" ||
-                  post.status === "publishing"
-                }
+                className="btn"
+                disabled={busy || post.status === "publishing"}
                 onClick={() => setRejectOpen((v) => !v)}
               >
                 {rejectOpen ? "Hide reject" : "Reject & fix"}
               </button>
               <button
                 type="button"
-                className="studio-btn-green"
+                className="btn ok"
                 disabled={busy || post.status !== "pending_approval"}
                 onClick={() => void handleApprove()}
               >
-                {post.status === "published"
-                  ? "Published Live ✓"
-                  : post.status === "approved" || post.status === "publishing"
-                    ? "Publishing..."
-                    : busy
-                      ? "Sending..."
-                      : publishMode === "schedule"
-                        ? "Approve & Schedule ✓"
-                        : "Approve & Post Now ✓"}
+                {post.status === "approved" || post.status === "publishing"
+                  ? "Publishing..."
+                  : busy
+                    ? "Sending..."
+                    : publishMode === "schedule"
+                      ? "Approve & schedule ✓"
+                      : "Approve & post now ✓"}
               </button>
             </>
           )}
@@ -519,8 +509,11 @@ export default function PostStudioPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const router = useRouter();
   const [post, setPost] = useState<PostDto | null>(null);
+  const [recentPosts, setRecentPosts] = useState<PostDto[]>([]);
   const [company, setCompany] = useState<CompanyDto | null>(null);
+  const [usageQuota, setUsageQuota] = useState<UsageQuotaDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
 
@@ -531,17 +524,23 @@ export default function PostStudioPage({
         if (cancelled) return;
         setPost(p);
         try {
-          const co = await getCompany(p.companyId);
-          if (!cancelled) setCompany(co);
+          const [co, list, usage] = await Promise.all([
+            getCompany(p.companyId),
+            listPosts(p.companyId),
+            getSocialUsage().catch(() => null),
+          ]);
+          if (!cancelled) {
+            setCompany(co);
+            setRecentPosts(list);
+            setUsageQuota(usage);
+          }
         } catch {
           // ignore
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setLoadErr(
-            err instanceof Error ? err.message : "Could not load post"
-          );
+          setLoadErr(err instanceof Error ? err.message : "Could not load post");
         }
       })
       .finally(() => {
@@ -554,9 +553,13 @@ export default function PostStudioPage({
 
   useEffect(() => {
     if (!post) return;
-    const active = ["planned", "written", "rendering", "publishing", "approved"].includes(
-      post.status
-    );
+    const active = [
+      "planned",
+      "written",
+      "rendering",
+      "publishing",
+      "approved",
+    ].includes(post.status);
     if (!active) return;
 
     const timer = setInterval(async () => {
@@ -570,53 +573,68 @@ export default function PostStudioPage({
     return () => clearInterval(timer);
   }, [post]);
 
+  const logoAsset = company?.assets.find((a) => a.type === "logo");
+
   return (
-    <div className="studio-shell">
-      <div className="studio-topbar">
-        <div className="studio-topbar-l">
-          <Link href="/" className="studio-back">
-            ← Back to Orbit
-          </Link>
-          <div>
-            <h1 className="studio-title">Post Studio &amp; Approval</h1>
-            <p className="studio-sub">
-              {company?.name || "Workspace"} ·{" "}
-              {post?.topic || "Loading post details..."}
-            </p>
-          </div>
+    <div className="wrap">
+      <AppHeader
+        active="post-studio"
+        companyId={company?.id || post?.companyId}
+        companyName={company?.name}
+        logoUrl={logoAsset?.urlOrPath}
+        postIdForStudio={post?.id}
+        usageQuota={usageQuota}
+      />
+
+      <div className="page-head">
+        <div>
+          <h2>Post studio</h2>
+          <p>{post?.topic || "Review the video and captions, then approve to publish."}</p>
         </div>
-        <div className="studio-topbar-r">
+        <div className="actions">
           {post && (
             <span
-              className={`pill ${post.status === "published"
-                ? "live-db"
+              className={`badge ${post.status === "published"
+                ? "ok"
                 : post.status === "failed"
-                  ? "quota-block"
-                  : "quota-warn"
+                  ? "bad"
+                  : "warn"
                 }`}
             >
               {post.status.replace("_", " ")}
             </span>
           )}
-          {company && (
-            <Link
-              href={`/engage?companyId=${encodeURIComponent(company.id)}`}
-              className="pill eng-pill"
-              style={{ textDecoration: "none" }}
-            >
-              💬 Comments Inbox
-            </Link>
-          )}
+          <Link href="/calendar" className="btn sm">
+            Calendar
+          </Link>
         </div>
       </div>
 
+      {recentPosts.length > 1 && (
+        <div className="picker">
+          <select
+            className="input"
+            aria-label="Choose post"
+            style={{ maxWidth: "460px" }}
+            value={post?.id || id}
+            onChange={(e) => router.push(`/posts/${encodeURIComponent(e.target.value)}`)}
+          >
+            {recentPosts.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.status.replace("_", " ")}: {item.topic || item.id}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {loading ? (
-        <div className="studio-card">
-          <p className="fhint">Loading rendered video and captions...</p>
+        <div className="card">
+          <p className="msg-hint">Loading rendered video and captions...</p>
         </div>
       ) : loadErr || !post ? (
-        <div className="studio-card">
-          <p className="login-err">{loadErr || "Post not found"}</p>
+        <div className="card">
+          <p className="msg-err">{loadErr || "Post not found"}</p>
         </div>
       ) : (
         <PostStudioEditor

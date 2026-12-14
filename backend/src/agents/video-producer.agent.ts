@@ -47,6 +47,8 @@ export class VideoProducerAgent {
       brandColorHex: input.brandBrief.colors[0],
       slides: input.copy.slides,
       feedback: input.feedback,
+      voiceover: /voice/i.test(input.brandBrief.voiceover),
+      language: input.brandBrief.language,
     });
 
     const sizeMb = (rendered.sizeBytes / (1024 * 1024)).toFixed(2);

@@ -104,6 +104,8 @@ export abstract class SocialPublisher {
     message: string,
   ): Promise<{ externalReplyId: string | null }>;
 
+  abstract getPostMetrics(externalPostId: string): Promise<Record<string, number> | null>;
+
   abstract verifyWebhookSignature(
     rawBody: Buffer | string,
     headers: Record<string, string | string[] | undefined>,

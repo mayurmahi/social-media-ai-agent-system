@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -16,6 +17,11 @@ import {
 } from './posts.schemas';
 import { PostsService } from './posts.service';
 
+function requireCompany(companyId?: string): string {
+  if (!companyId) throw new BadRequestException('companyId is required');
+  return companyId;
+}
+
 @Controller('posts')
 export class PostsController {
   constructor(private readonly postsService: PostsService) {}
@@ -29,6 +35,16 @@ export class PostsController {
   @Get()
   list(@Query('companyId') companyId?: string) {
     return this.postsService.listPosts(companyId);
+  }
+
+  @Get('calendar')
+  calendar(@Query('companyId') companyId?: string) {
+    return this.postsService.calendar(requireCompany(companyId));
+  }
+
+  @Get('analytics')
+  analytics(@Query('companyId') companyId?: string) {
+    return this.postsService.analytics(requireCompany(companyId));
   }
 
   @Get(':id')

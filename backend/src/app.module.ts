@@ -11,6 +11,9 @@ import { EngageModule } from './engage/engage.module';
 
 import { AutopilotModule } from './autopilot/autopilot.module';
 
+import { APP_GUARD } from '@nestjs/core';
+import { AuthController, AuthGuard } from './common/auth';
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -23,6 +26,7 @@ import { AutopilotModule } from './autopilot/autopilot.module';
     EngageModule,
     AutopilotModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, AuthController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}
