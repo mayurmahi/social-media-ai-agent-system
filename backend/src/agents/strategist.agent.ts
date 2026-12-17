@@ -63,7 +63,8 @@ export class StrategistAgent {
 
     const systemPrompt = [
       'You are StrategistAgent for a multi-company short-video social media pipeline.',
-      'Pick ONE fresh, non-repetitive short-form video topic, angle, format, and hookIdea for the company.',
+      'Pick ONE fresh, realistic, product-grounded short-form video topic, angle, format, and hookIdea for the company.',
+      'Ground every claim strictly in the provided products, USP, and audience. NEVER invent fake square footage, fake car counts, or fake time claims like "in 60 seconds".',
       'NEVER repeat or paraphrase any topic listed in recentTopics.',
       'bestPerforming shows what the audience liked: learn from its style and theme, with a new topic.',
       'Respond strictly as a JSON object with exact keys: topic, angle, format, hookIdea, avoidedTopicsCount.',

@@ -8,6 +8,7 @@ import {
   CompanyDto,
   UsageQuotaDto,
   approveCommentReply,
+  deleteEngageComment,
   getSocialUsage,
   ignoreCommentReply,
   listCompanies,
@@ -71,6 +72,49 @@ function EngageWorkspaceInner() {
     }, 15000);
     return () => clearInterval(id);
   }, [lastSyncedAt]);
+
+  useEffect(() => {
+    if (!companyId) return;
+    const listId = setInterval(() => {
+      if (busy) return;
+      listEngageComments(companyId)
+        .then((rows) => {
+          setComments(rows);
+          if (!selectedId && rows.length > 0) {
+            setSelectedId(rows[0].id);
+            setDraft(rows[0].draftReply);
+          }
+        })
+        .catch(() => undefined);
+    }, 30000);
+
+    const syncId = setInterval(() => {
+      if (busy) return;
+      syncEngageComments(companyId)
+        .then((res) => {
+          setComments(res.comments);
+          setLastSyncedAt(Date.now());
+          setSyncedAgoMin(0);
+          if (!selectedId && res.comments.length > 0) {
+            setSelectedId(res.comments[0].id);
+            setDraft(res.comments[0].draftReply);
+          }
+          if (res.syncedCount > 0) {
+            setNotice(
+              `Auto-fetched ${res.syncedCount} new viewer comment${
+                res.syncedCount === 1 ? "" : "s"
+              } & auto-replied.`
+            );
+          }
+        })
+        .catch(() => undefined);
+    }, 10 * 60 * 1000);
+
+    return () => {
+      clearInterval(listId);
+      clearInterval(syncId);
+    };
+  }, [companyId, busy, selectedId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -223,6 +267,33 @@ function EngageWorkspaceInner() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!selectedComment) return;
+    if (!window.confirm("Delete this comment from Engage inbox?")) return;
+    const deletedId = selectedComment.id;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await deleteEngageComment(deletedId);
+      const remaining = comments.filter((row) => row.id !== deletedId);
+      setComments(remaining);
+      if (remaining.length > 0) {
+        setSelectedId(remaining[0].id);
+        setDraft(remaining[0].draftReply);
+      } else {
+        setSelectedId(null);
+        setDraft("");
+      }
+      setMobileOpen(false);
+      setNotice("Comment deleted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete comment");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const activeCompany = companies.find((c) => c.id === companyId) ?? null;
   const logoAsset = activeCompany?.assets.find((a) => a.type === "logo");
   const pendingCount = comments.filter(
@@ -254,30 +325,30 @@ function EngageWorkspaceInner() {
 
   return (
     <div className="wrap">
-      {/* Sticky top header + Engage title + Fetch + Filters */}
-      <div className="eng-sticky-top">
-        <AppHeader
-          active="engage"
-          companyId={companyId}
-          companyName={activeCompany?.name}
-          logoUrl={logoAsset?.urlOrPath}
-          pendingEngageCount={pendingCount}
-          savedAccounts={activeCompany?.socialAccounts || []}
-          companies={companies}
-          onSelectCompany={(id) => void handleCompanyChange(id)}
-          usageQuota={usageQuota}
-        />
+      <AppHeader
+        active="engage"
+        companyId={companyId}
+        companyName={activeCompany?.name}
+        logoUrl={logoAsset?.urlOrPath}
+        pendingEngageCount={pendingCount}
+        savedAccounts={activeCompany?.socialAccounts || []}
+        companies={companies}
+        onSelectCompany={(id) => void handleCompanyChange(id)}
+        usageQuota={usageQuota}
+      />
+
+      <div className="eng-header-block">
 
         <div className="eng-top">
           <div>
             <h1>Engage</h1>
-            <div className="eng-sync" title="Auto-sync every 3 minutes">
+            <div className="eng-sync" title="Auto-syncs every 10 min · Click Fetch new comments anytime">
               <i />
               <span>
                 {syncedAgoMin < 1
                   ? "Synced just now"
                   : `Synced ${syncedAgoMin}m ago`}{" "}
-                · Auto-sync every 3 min
+                · Auto-sync every 10 min
               </span>
             </div>
           </div>
@@ -429,20 +500,45 @@ function EngageWorkspaceInner() {
                     </span>
                   </div>
                 </div>
-                <span
-                  className={`badge ${
-                    selectedComment.status === "replied"
-                      ? "ok"
-                      : selectedComment.status === "ignored"
-                        ? "mute"
-                        : selectedComment.status === "failed"
-                          ? "bad"
-                          : "warn"
-                  }`}
-                  style={{ marginLeft: "auto" }}
-                >
-                  {statusLabel(selectedComment.status)}
-                </span>
+                <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span
+                    className={`badge ${
+                      selectedComment.status === "replied"
+                        ? "ok"
+                        : selectedComment.status === "ignored"
+                          ? "mute"
+                          : selectedComment.status === "failed"
+                            ? "bad"
+                            : "warn"
+                    }`}
+                  >
+                    {statusLabel(selectedComment.status)}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    title="Delete comment from inbox"
+                    aria-label="Delete comment"
+                    style={{
+                      color: "#c9283f",
+                      borderColor: "rgba(201, 40, 63, 0.28)",
+                      background: "rgba(201, 40, 63, 0.06)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                    }}
+                    onClick={() => void handleDelete()}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 6h18" />
+                      <path d="M8 6V4h8v2" />
+                      <path d="M19 6l-1 14H6L5 6" />
+                      <path d="M10 11v6M14 11v6" />
+                    </svg>
+                    Delete
+                  </button>
+                </div>
               </div>
 
               <div className="eng-chat">

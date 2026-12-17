@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import axios from 'axios';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -180,6 +181,50 @@ export class FfmpegVideoService {
     };
   }
 
+  private async generateAiSlideVisuals(
+    slides: RenderSlideInput[],
+    workDir: string,
+    postId: string,
+  ): Promise<Array<{ url: string; filePath: string }>> {
+    const seedBase = postId
+      .split('')
+      .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
+
+    const tasks = slides.map(async (slide, idx) => {
+      const cleanPrompt = `${slide.headline}. ${slide.body}`
+        .replace(/[^\w\s,.-]/g, ' ')
+        .trim()
+        .slice(0, 180);
+      const prompt = `${cleanPrompt}, modern editorial photography, cinematic lighting, vibrant colors, vertical 9:16 composition, no text, no watermark`;
+      const seed = Math.abs(seedBase + idx * 97);
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=720&height=1280&nologo=true&seed=${seed}`;
+      const res = await axios.get<ArrayBuffer>(url, {
+        responseType: 'arraybuffer',
+        timeout: 25000,
+        headers: { 'User-Agent': 'amAIze-Orbit/1.0' },
+      });
+      const buf = Buffer.from(res.data);
+      if (buf.length < 5000) {
+        throw new Error(`Image too small (${buf.length} bytes)`);
+      }
+      const outPath = path.join(workDir, `ai-slide-${idx}.jpg`);
+      await fs.writeFile(outPath, buf);
+      return { url, filePath: outPath };
+    });
+
+    const settled = await Promise.allSettled(tasks);
+    const results: Array<{ url: string; filePath: string }> = [];
+    for (const item of settled) {
+      if (item.status === 'fulfilled') {
+        results.push(item.value);
+      }
+    }
+    this.logger.log(
+      `Generated ${results.length}/${slides.length} free AI slide visuals for post ${postId}`,
+    );
+    return results;
+  }
+
   async renderReel(params: RenderReelParams): Promise<RenderReelResult> {
     const ffmpeg = this.getFfmpegPath();
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'amaize-ffmpeg-'));
@@ -194,6 +239,21 @@ export class FfmpegVideoService {
           usableImages.push({ url, filePath: local });
         } catch {
           // ignore missing asset file
+        }
+      }
+
+      if (usableImages.length === 0 && params.slides.length > 0) {
+        try {
+          const aiImages = await this.generateAiSlideVisuals(
+            params.slides,
+            workDir,
+            params.postId,
+          );
+          usableImages.push(...aiImages);
+        } catch (err: any) {
+          this.logger.warn(
+            `AI slide visual generation skipped, using solid brand backdrop: ${err?.message}`,
+          );
         }
       }
 
@@ -303,14 +363,17 @@ export class FfmpegVideoService {
             : `if(eq(on,1),1.12,max(zoom-0.0012,1.0))`;
 
         const baseChain = img
-          ? `[${i}:v]scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1080x1920:fps=25,setsar=1`
+          ? `[${i}:v]split=2[bg${i}][fg${i}];` +
+            `[bg${i}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=28,eq=brightness=-0.18,loop=loop=-1:size=1:start=0,trim=duration=${sec},setpts=PTS-STARTPTS,fps=25,setsar=1[bgl${i}];` +
+            `[fg${i}]format=yuva420p,scale=1040:980:force_original_aspect_ratio=decrease,pad=1040:980:(ow-iw)/2:(oh-ih)/2:color=0x00000000,zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1040x980:fps=25,setsar=1[fgl${i}];` +
+            `[bgl${i}][fgl${i}]overlay=(W-w)/2:250`
           : `[${i}:v]setsar=1`;
 
         const overlayChain =
           `${baseChain},` +
-          `drawbox=x=44:y=1240:w=992:h=390:color=0x0b0518@0.72:t=fill,` +
-          `drawtext=${fontPrefix}textfile='${headEsc}':fontcolor=0xffffff:fontsize=54:x=(w-text_w)/2:y=1295:line_spacing=10,` +
-          `drawtext=${fontPrefix}textfile='${bodyEsc}':fontcolor=0xe9d5ff:fontsize=34:x=(w-text_w)/2:y=1445:line_spacing=8` +
+          `drawbox=x=44:y=1290:w=992:h=380:color=0x0b0518@0.82:t=fill,` +
+          `drawtext=${fontPrefix}textfile='${headEsc}':fontcolor=0xffffff:fontsize=52:x=(w-text_w)/2:y=1345:line_spacing=10,` +
+          `drawtext=${fontPrefix}textfile='${bodyEsc}':fontcolor=0xe9d5ff:fontsize=34:x=(w-text_w)/2:y=1490:line_spacing=8` +
           `[v${i}]`;
 
         filterParts.push(overlayChain);

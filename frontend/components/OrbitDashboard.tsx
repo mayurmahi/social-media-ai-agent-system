@@ -127,9 +127,6 @@ export default function OrbitDashboard() {
   const [engageComments, setEngageComments] = useState<CommentReplyDto[]>([]);
   const [adminEmail, setAdminEmail] = useState("admin@amaize.in");
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [tpsVals, setTpsVals] = useState<number[]>(() =>
-    Array.from({ length: 36 }, (_, i) => 14 + Math.round(Math.sin(i * 0.5) * 6))
-  );
   const [streamWordCount, setStreamWordCount] = useState(999);
 
   const nodeRefs = useRef<(SVGGElement | null)[]>([]);
@@ -634,30 +631,15 @@ export default function OrbitDashboard() {
     (a) => a.status === "connected"
   ).length;
 
-  // Live timer + real-time throughput sparkline (active burst while running, gentle heartbeat when live)
+  // Elapsed timer while a run is active
   useEffect(() => {
+    if (!isRunning) return;
     const t0 = Date.now();
-    const timerId = isRunning
-      ? setInterval(() => {
-        setElapsedSec(Math.floor((Date.now() - t0) / 1000));
-      }, 1000)
-      : null;
-    const tpsId = setInterval(() => {
-      const target = isRunning
-        ? 72 + Math.random() * 48
-        : dbConnected
-          ? 12 + Math.random() * 14
-          : 2;
-      setTpsVals((prev) => [
-        ...prev.slice(1),
-        prev[prev.length - 1] * 0.45 + target * 0.55,
-      ]);
-    }, isRunning ? 320 : 650);
-    return () => {
-      if (timerId) clearInterval(timerId);
-      clearInterval(tpsId);
-    };
-  }, [isRunning, dbConnected]);
+    const timerId = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - t0) / 1000));
+    }, 1000);
+    return () => clearInterval(timerId);
+  }, [isRunning]);
 
   const scriptObj = (activePost?.script || {}) as Record<string, unknown>;
   const liveCopy = scriptObj.copy as
@@ -698,7 +680,7 @@ export default function OrbitDashboard() {
     if (engageComments.length > 0) {
       return `Latest viewer comment from ${engageComments[0].authorName}: "${engageComments[0].commentText}"`;
     }
-    return "Auto-syncs viewer comments every 3 minutes and posts AI replies in brand voice.";
+    return "Syncs viewer comments and drafts replies in your brand voice.";
   }, [selectedIdx, brandConfig, liveCopy, activePost, liveVideo, liveQa, engageComments]);
 
   const narrativeWords = useMemo(
@@ -728,13 +710,6 @@ export default function OrbitDashboard() {
     return Math.min(1, doneCount / 5);
   }, [activeWorkingIdx, doneCount]);
 
-  const tpsCurrent = Math.round(tpsVals[tpsVals.length - 1] || 0);
-  const sparkPts = tpsVals.map((v, i) => [
-    +((i * 200) / Math.max(1, tpsVals.length - 1)).toFixed(1),
-    +(38 - (Math.min(v, 130) / 130) * 34).toFixed(1),
-  ]);
-  const sparkLineD = `M${sparkPts.map((p) => `${p[0]} ${p[1]}`).join(" L")}`;
-  const sparkAreaD = `${sparkLineD} L200 40 L0 40Z`;
 
   const recentFeedItems = useMemo(() => {
     const merged: Array<{ idx: number; time: string; text: string }> = [];
@@ -1133,29 +1108,6 @@ export default function OrbitDashboard() {
               )}
             </p>
 
-            <div className="live-tele">
-              <div>
-                <b>{tpsCurrent}</b>
-                <small>tokens/s</small>
-              </div>
-              <svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true">
-                <defs>
-                  <linearGradient id="tpsGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor="#5B3FF5" stopOpacity=".28" />
-                    <stop offset="1" stopColor="#5B3FF5" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path d={sparkAreaD} fill="url(#tpsGrad)" />
-                <path
-                  d={sparkLineD}
-                  fill="none"
-                  stroke="#5B3FF5"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-            </div>
           </section>
 
           <ul className="live-feed">

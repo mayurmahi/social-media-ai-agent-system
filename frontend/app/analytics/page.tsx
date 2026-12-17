@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import {
+  AnalyticsDto,
   CompanyDto,
   UsageQuotaDto,
+  getAnalytics,
   getSocialUsage,
   listCompanies,
-  listPosts,
 } from "@/lib/api";
 
 function AnalyticsInner() {
@@ -19,7 +20,8 @@ function AnalyticsInner() {
   const [companies, setCompanies] = useState<CompanyDto[]>([]);
   const [company, setCompany] = useState<CompanyDto | null>(null);
   const [usageQuota, setUsageQuota] = useState<UsageQuotaDto | null>(null);
-  const [publishedCount, setPublishedCount] = useState(0);
+  const [data, setData] = useState<AnalyticsDto | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -31,12 +33,12 @@ function AnalyticsInner() {
         if (list.length === 0) return;
         const chosen = list.find((c) => c.id === paramCompanyId) ?? list[0];
         setCompany(chosen);
-        const posts = await listPosts(chosen.id).catch(() => []);
-        if (!cancelled) {
-          setPublishedCount(posts.filter((p) => p.status === "published").length);
-        }
+        const stats = await getAnalytics(chosen.id);
+        if (!cancelled) setData(stats);
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load analytics");
+      });
     return () => {
       cancelled = true;
     };
@@ -45,7 +47,8 @@ function AnalyticsInner() {
   const logoAsset = company?.assets.find((a) => a.type === "logo");
 
   const renderBars = (rows: Array<{ label: string; val: number; grad: string }>) => {
-    const max = Math.max(...rows.map((r) => r.val));
+    if (!rows.length) return <p className="msg-hint">No data yet.</p>;
+    const max = Math.max(1, ...rows.map((r) => r.val));
     return (
       <div style={{ display: "grid", gap: "10px" }}>
         {rows.map((r) => {
@@ -90,169 +93,96 @@ function AnalyticsInner() {
           <div>
             <h1>Analytics</h1>
             <p>
-              Last 30 days overview. Reach &amp; engagement figures are sample
-              metrics; account &amp; post counts are live from DB.
+              All posts of this company, from the database. Views and engagement
+              appear after Autopilot has fetched metrics from Zernio.
             </p>
           </div>
-          <span className="badge warn" style={{ padding: "6px 12px" }}>
-            Sample reach metrics
-          </span>
         </div>
 
-        <div className="kpis">
-          <div className="setup-glass" style={{ padding: "16px 18px" }}>
-            <span className="badge mute" style={{ marginBottom: "8px" }}>
-              Sample
-            </span>
-            <b style={{ display: "block", fontSize: "26px", fontFamily: "var(--font-head)" }}>
-              48,200
-            </b>
-            <span className="msg-hint">Estimated reach</span>
-          </div>
-          <div className="setup-glass" style={{ padding: "16px 18px" }}>
-            <span className="badge mute" style={{ marginBottom: "8px" }}>
-              Sample
-            </span>
-            <b style={{ display: "block", fontSize: "26px", fontFamily: "var(--font-head)" }}>
-              5.4%
-            </b>
-            <span className="msg-hint">Engagement rate</span>
-          </div>
-          <div className="setup-glass" style={{ padding: "16px 18px" }}>
-            <span className="badge ok" style={{ marginBottom: "8px" }}>
-              Live DB
-            </span>
-            <b style={{ display: "block", fontSize: "26px", fontFamily: "var(--font-head)" }}>
-              {usageQuota?.connectedAccounts ?? company?.socialAccounts.length ?? 0}
-            </b>
-            <span className="msg-hint">Connected accounts</span>
-          </div>
-          <div className="setup-glass" style={{ padding: "16px 18px" }}>
-            <span className="badge ok" style={{ marginBottom: "8px" }}>
-              Live DB
-            </span>
-            <b style={{ display: "block", fontSize: "26px", fontFamily: "var(--font-head)" }}>
-              {publishedCount}
-            </b>
-            <span className="msg-hint">Posts published</span>
-          </div>
-        </div>
+        {error && <p className="msg-err">{error}</p>}
+        {!data && !error && <p className="msg-hint">Loading numbers...</p>}
 
-        <div className="grid2">
-          <div className="setup-glass" style={{ padding: "20px 22px" }}>
-            <div className="card-title" style={{ marginBottom: "14px" }}>
-              <span>Reach by format (Sample)</span>
+        {data && (
+          <>
+            <div className="kpis">
+              {[
+                { label: "Total posts", value: data.total.toLocaleString("en-IN") },
+                { label: "Posts published", value: (data.byStatus.published || 0).toLocaleString("en-IN") },
+                {
+                  label: `Views (${data.measured} measured post${data.measured === 1 ? "" : "s"})`,
+                  value: data.measured ? data.totals.views.toLocaleString("en-IN") : "—",
+                },
+                {
+                  label: "Engagement rate",
+                  value: data.totals.views
+                    ? `${(
+                        ((data.totals.likes + data.totals.comments + data.totals.shares) /
+                          data.totals.views) *
+                        100
+                      ).toFixed(1)}%`
+                    : "—",
+                },
+              ].map((k) => (
+                <div key={k.label} className="setup-glass" style={{ padding: "16px 18px" }}>
+                  <b style={{ display: "block", fontSize: "26px", fontFamily: "var(--font-head)" }}>
+                    {k.value}
+                  </b>
+                  <span className="msg-hint">{k.label}</span>
+                </div>
+              ))}
             </div>
-            {renderBars([
-              {
-                label: "Video",
-                val: 21400,
-                grad: "linear-gradient(90deg, #7c5cf5, #ec4899)",
-              },
-              {
-                label: "Carousel",
-                val: 11800,
-                grad: "linear-gradient(90deg, #f97316, #fbbf24)",
-              },
-              {
-                label: "Image",
-                val: 8300,
-                grad: "linear-gradient(90deg, #6366f1, #8b5cf6)",
-              },
-              {
-                label: "Blog",
-                val: 4100,
-                grad: "linear-gradient(90deg, #10b981, #34d399)",
-              },
-              {
-                label: "Email",
-                val: 2600,
-                grad: "linear-gradient(90deg, #3b82f6, #38bdf8)",
-              },
-            ])}
-          </div>
 
-          <div className="setup-glass" style={{ padding: "20px 22px" }}>
-            <div className="card-title" style={{ marginBottom: "14px" }}>
-              <span>Reach by channel (Sample)</span>
+            <div className="grid2">
+              {[
+                {
+                  title: "Published posts by channel",
+                  rows: Object.entries(data.byChannel).map(([label, val]) => ({ label, val })),
+                },
+                {
+                  title: "All posts by status",
+                  rows: Object.entries(data.byStatus).map(([label, val]) => ({
+                    label: label.replace("_", " "),
+                    val,
+                  })),
+                },
+                {
+                  title: "Published per week (last 4 weeks)",
+                  rows: data.weekly.map((val, i) => ({
+                    label: i === 3 ? "This week" : `${3 - i}w ago`,
+                    val,
+                  })),
+                },
+                {
+                  title: "Engagement totals",
+                  rows: data.measured
+                    ? [
+                        { label: "Likes", val: data.totals.likes },
+                        { label: "Comments", val: data.totals.comments },
+                        { label: "Shares", val: data.totals.shares },
+                      ]
+                    : [],
+                },
+              ].map((panel) => (
+                <div key={panel.title} className="setup-glass" style={{ padding: "20px 22px" }}>
+                  <div className="card-title" style={{ marginBottom: "14px" }}>
+                    <span>{panel.title}</span>
+                  </div>
+                  {renderBars(
+                    panel.rows.map((r) => ({ ...r, grad: "linear-gradient(90deg, #7c5cf5, #ec4899)" }))
+                  )}
+                </div>
+              ))}
             </div>
-            {renderBars([
-              {
-                label: "YouTube",
-                val: 22900,
-                grad: "linear-gradient(90deg, #ef4444, #ff0033)",
-              },
-              {
-                label: "Instagram",
-                val: 19700,
-                grad: "linear-gradient(90deg, #ec4899, #f97316)",
-              },
-              {
-                label: "LinkedIn",
-                val: 5600,
-                grad: "linear-gradient(90deg, #0a66c2, #38bdf8)",
-              },
-            ])}
-          </div>
+          </>
+        )}
 
-          <div className="setup-glass" style={{ padding: "20px 22px" }}>
-            <div className="card-title" style={{ marginBottom: "14px" }}>
-              <span>Weekly reach (Sample)</span>
-            </div>
-            {renderBars([
-              {
-                label: "Week 1",
-                val: 9100,
-                grad: "linear-gradient(90deg, #7c5cf5, #a78bfa)",
-              },
-              {
-                label: "Week 2",
-                val: 11200,
-                grad: "linear-gradient(90deg, #7c5cf5, #a78bfa)",
-              },
-              {
-                label: "Week 3",
-                val: 12600,
-                grad: "linear-gradient(90deg, #6240f0, #ec4899)",
-              },
-              {
-                label: "Week 4",
-                val: 15300,
-                grad: "linear-gradient(90deg, #6240f0, #ec4899)",
-              },
-            ])}
-          </div>
-
-          <div
-            className="setup-glass"
-            style={{
-              padding: "20px 22px",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              gap: "14px",
-            }}
-          >
-            <div>
-              <div className="card-title" style={{ marginBottom: "8px" }}>
-                <span>What to do next</span>
-              </div>
-              <p style={{ color: "var(--ink-2)", lineHeight: 1.55 }}>
-                Short-form 9:16 vertical video drives the highest reach in this
-                sample. Keep your{" "}
-                <strong>{company?.brandProfile?.preferredTime || "18:00"} IST</strong>{" "}
-                slot active and connect additional channels in Company settings.
-              </p>
-            </div>
-            <div className="actions">
-              <Link href="/" className="btn primary sm">
-                Open Orbit →
-              </Link>
-              <Link href="/calendar" className="btn sm">
-                View Calendar
-              </Link>
-            </div>
-          </div>
+        <div className="actions" style={{ marginTop: "16px" }}>
+          <Link href="/" className="btn primary sm">
+            Open Orbit →
+          </Link>
+          <Link href="/calendar" className="btn sm">
+            View Calendar
+          </Link>
         </div>
       </div>
     </div>

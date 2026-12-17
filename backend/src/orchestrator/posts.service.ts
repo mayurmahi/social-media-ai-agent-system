@@ -52,7 +52,7 @@ export class PostsService {
     return this.prisma.post.findMany({
       where: companyId ? { companyId } : undefined,
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      take: 100,
       include: {
         logs: { orderBy: { createdAt: 'asc' } },
         company: { select: { id: true, name: true } },

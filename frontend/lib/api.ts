@@ -404,6 +404,15 @@ export function ignoreCommentReply(commentId: string) {
   );
 }
 
+export function deleteEngageComment(commentId: string) {
+  return apiRequest<{ deleted: boolean; id: string }>(
+    `/engage/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
 export function companyDtoToYouConfig(company: CompanyDto): YouConfigItem[] {
   const bp = company.brandProfile;
   const logoAsset = company.assets.find((a) => a.type === "logo");
@@ -502,4 +511,26 @@ export function getCalendar(companyId: string) {
 
 export function getAnalytics(companyId: string) {
   return apiRequest<AnalyticsDto>(`/posts/analytics?companyId=${encodeURIComponent(companyId)}`);
+}
+
+export interface AutofillDto {
+  name: string;
+  industry: string;
+  about: string;
+  usp: string;
+  audience: string;
+  products: string;
+  color: string;
+}
+
+export function autofillCompany(website: string) {
+  return apiRequest<AutofillDto>("/companies/autofill", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ website }),
+  });
+}
+
+export function getAutopilotStatus() {
+  return apiRequest<{ enabled: boolean; intervalMin: number }>("/autopilot/status");
 }

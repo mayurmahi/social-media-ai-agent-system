@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -49,5 +50,10 @@ export class EngageController {
   @Post('comments/:id/ignore')
   ignore(@Param('id') id: string) {
     return this.engageService.ignoreComment(id);
+  }
+
+  @Delete('comments/:id')
+  remove(@Param('id') id: string) {
+    return this.engageService.deleteComment(id);
   }
 }

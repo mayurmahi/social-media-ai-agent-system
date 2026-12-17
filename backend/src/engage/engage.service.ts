@@ -17,6 +17,11 @@ import { SocialPublisher } from '../publishing/social-publisher.interface';
 export class EngageService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EngageService.name);
   private readonly sendingLock = new Set<string>();
+  private readonly inFlightSync = new Map<
+    string,
+    Promise<{ syncedCount: number; comments: Awaited<ReturnType<EngageService['listComments']>> }>
+  >();
+  private startupTimer: NodeJS.Timeout | null = null;
   private syncTimer: NodeJS.Timeout | null = null;
   private syncingAll = false;
 
@@ -34,14 +39,21 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
     ) {
       return;
     }
-    const intervalMs = 3 * 60 * 1000;
+    const intervalMs = 10 * 60 * 1000;
+    this.startupTimer = setTimeout(() => {
+      void this.syncAllCompanies();
+    }, 15_000);
     this.syncTimer = setInterval(() => {
       void this.syncAllCompanies();
     }, intervalMs);
-    this.logger.log('Engage auto-sync enabled (every 3 minutes, auto-reply ON)');
+    this.logger.log('Engage auto-sync enabled (every 10 minutes, auto-reply ON)');
   }
 
   onModuleDestroy() {
+    if (this.startupTimer) {
+      clearTimeout(this.startupTimer);
+      this.startupTimer = null;
+    }
     if (this.syncTimer) {
       clearInterval(this.syncTimer);
       this.syncTimer = null;
@@ -59,11 +71,11 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
       for (const co of companies) {
         try {
           const res = await this.syncAndDraftComments(co.id);
-          if (res.syncedCount > 0) {
-            this.logger.log(
-              `Auto-synced & auto-replied ${res.syncedCount} comment(s) for ${co.name}`,
-            );
-          }
+          this.logger.log(
+            res.syncedCount > 0
+              ? `Auto-synced & auto-replied ${res.syncedCount} comment(s) for ${co.name}`
+              : `Auto-sync checked ${co.name}: 0 new unreplied comments`,
+          );
         } catch (err: any) {
           this.logger.warn(
             `Auto-sync failed for ${co.name}: ${redactSecrets(err?.message || 'error')}`,
@@ -90,6 +102,26 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
   }
 
   async syncAndDraftComments(companyId: string) {
+    const active = this.inFlightSync.get(companyId);
+    if (active) {
+      return active;
+    }
+
+    const promise = this.runSyncAndDraftComments(companyId).finally(() => {
+      this.inFlightSync.delete(companyId);
+    });
+    this.inFlightSync.set(companyId, promise);
+    return promise;
+  }
+
+  private extractYoutubeId(url: string): string | null {
+    const m = url.match(
+      /(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/,
+    );
+    return m ? m[1] : null;
+  }
+
+  private async runSyncAndDraftComments(companyId: string) {
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },
     });
@@ -107,8 +139,39 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
     const inboxPosts = await this.socialPublisher.listInboxPostsWithComments(
       company.zernioProfileId,
     );
-    // Zernio's commentCount can lag, so check recent videos even when it says 0.
-    const activePosts = inboxPosts.slice(0, 20);
+    const seenPostIds = new Set(inboxPosts.map((p) => p.id));
+    const activePosts = [...inboxPosts.slice(0, 20)];
+
+    // Also include recently published YouTube videos from DB in case Zernio's /inbox/comments list lags.
+    const ytAccount = await this.prisma.socialAccount.findFirst({
+      where: { companyId, platform: 'youtube', status: 'connected' },
+      select: { externalAccountId: true },
+    });
+    if (ytAccount) {
+      const recentDbPosts = await this.prisma.post.findMany({
+        where: { companyId, status: 'published' },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: { topic: true, publishedUrls: true },
+      });
+      for (const dp of recentDbPosts) {
+        const urls = dp.publishedUrls as Record<string, unknown> | null;
+        const ytUrl = typeof urls?.youtube === 'string' ? urls.youtube : '';
+        const videoId = ytUrl ? this.extractYoutubeId(ytUrl) : null;
+        if (videoId && !seenPostIds.has(videoId)) {
+          seenPostIds.add(videoId);
+          activePosts.push({
+            id: videoId,
+            accountId: ytAccount.externalAccountId,
+            platform: 'youtube',
+            content: dp.topic || '',
+            permalink: ytUrl,
+            commentCount: 0,
+          });
+        }
+      }
+    }
+
     if (activePosts.length === 0) {
       return {
         syncedCount: 0,
@@ -120,10 +183,18 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
     let syncedCount = 0;
 
     for (const post of activePosts) {
-      const comments = await this.socialPublisher.getPostComments(
-        post.id,
-        post.accountId,
-      );
+      let comments: Awaited<ReturnType<SocialPublisher['getPostComments']>> = [];
+      try {
+        comments = await this.socialPublisher.getPostComments(
+          post.id,
+          post.accountId,
+        );
+      } catch (err: any) {
+        this.logger.warn(
+          `Skipping comments fetch for post ${post.id}: ${redactSecrets(err?.message || 'error')}`,
+        );
+        continue;
+      }
 
       for (const c of comments) {
         if (c.isOwner || c.replyCount > 0 || !c.canReply) {
@@ -213,6 +284,20 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
       where: { id: commentId },
       data: { status: CommentReplyStatus.ignored },
     });
+  }
+
+  async deleteComment(commentId: string) {
+    const existing = await this.prisma.commentReply.findUnique({
+      where: { id: commentId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Comment ${commentId} not found`);
+    }
+
+    await this.prisma.commentReply.delete({
+      where: { id: commentId },
+    });
+    return { deleted: true, id: commentId };
   }
 
   async approveAndSend(commentId: string, editedDraft?: string) {

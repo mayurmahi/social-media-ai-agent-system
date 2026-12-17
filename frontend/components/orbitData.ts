@@ -145,7 +145,7 @@ export const AGENTS: AgentConfig[] = [
     steps: ["YouTube ready", "Instagram ready", "LinkedIn ready"],
     preview: {
       tag: "LIVE",
-      title: "Private upload via Make.com",
+      title: "Private upload via Zernio",
       subtitle: "Waits for Approve before Public",
     },
   },

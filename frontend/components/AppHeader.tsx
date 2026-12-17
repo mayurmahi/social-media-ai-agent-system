@@ -277,23 +277,13 @@ export function AppHeader({
             </span>
           </span>
 
-          <span className="ch web" tabIndex={0} aria-label="Web mentions">
-            <svg className="i b" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-            </svg>
-            <i className="dot" />
-            <span className="tip">
-              Web mentions<em>Active</em>
-            </span>
-          </span>
         </div>
       </div>
 
       <span className="bar-sep s2" />
 
       <div className="bar-live">
-        <i />6<span>&nbsp;{dbConnected ? "agents live" : "demo"}</span>
+        <i />6<span>&nbsp;{dbConnected ? "agents" : "demo"}</span>
       </div>
 
       {usageQuota && (

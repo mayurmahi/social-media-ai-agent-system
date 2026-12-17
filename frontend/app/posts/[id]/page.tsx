@@ -21,17 +21,17 @@ import {
 
 type PlatformTab = "youtube" | "instagram" | "linkedin";
 
+/** "YYYY-MM-DDTHH:mm" in IST (the value is sent with +05:30). */
+function toIstInput(at: number): string {
+  return new Date(at + 5.5 * 3600_000).toISOString().slice(0, 16);
+}
+
 function defaultScheduleDateTime(preferredTime?: string): string {
-  const [hhStr, mmStr] = (preferredTime || "18:00").split(":");
-  const hh = Number(hhStr) || 18;
-  const mm = Number(mmStr) || 0;
-  const d = new Date();
-  d.setHours(hh, mm, 0, 0);
-  if (d.getTime() <= Date.now() + 10 * 60_000) {
-    d.setDate(d.getDate() + 1);
-  }
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const today = toIstInput(Date.now()).slice(0, 10);
+  let at = new Date(`${today}T${preferredTime || "18:00"}:00+05:30`).getTime();
+  if (Number.isNaN(at)) at = new Date(`${today}T18:00:00+05:30`).getTime();
+  if (at <= Date.now() + 10 * 60_000) at += 86400_000;
+  return toIstInput(at);
 }
 
 function PostStudioEditor({
@@ -50,9 +50,17 @@ function PostStudioEditor({
     linkedin: post.captions?.linkedin || "",
   });
   const [customOpen, setCustomOpen] = useState(false);
-  const [publishMode, setPublishMode] = useState<"now" | "schedule">("now");
+  const [plannedAt] = useState<number | null>(() => {
+    const at = post.scheduledFor ? new Date(post.scheduledFor).getTime() : 0;
+    return at > Date.now() + 60_000 ? at : null;
+  });
+  const [publishMode, setPublishMode] = useState<"now" | "schedule">(
+    plannedAt ? "schedule" : "now"
+  );
   const [scheduleInput, setScheduleInput] = useState(() =>
-    defaultScheduleDateTime(company?.brandProfile?.preferredTime)
+    plannedAt
+      ? toIstInput(plannedAt)
+      : defaultScheduleDateTime(company?.brandProfile?.preferredTime)
   );
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<

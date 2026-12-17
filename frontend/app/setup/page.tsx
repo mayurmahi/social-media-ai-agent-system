@@ -11,6 +11,8 @@ import {
 } from "@/components/orbitData";
 import {
   API_BASE_URL,
+  autofillCompany,
+  getAutopilotStatus,
   CompanyAssetDto,
   CompanyDto,
   SocialAccountDto,
@@ -24,6 +26,7 @@ import {
   uploadCompanyAssets,
   upsertCompanyFromYouConfig,
 } from "@/lib/api";
+import { WEEK_DAYS, parseDays } from "@/lib/schedule";
 
 const ACTIVE_COMPANY_KEY = "amaize_active_company_id";
 
@@ -50,9 +53,13 @@ const FORMAT_OPTIONS = [
   "1:1 Square Post",
   "16:9 YouTube Video",
 ];
-const FREQ_OPTIONS = ["Daily", "3x / week", "5x / week"];
-const VIDEO_GATE_OPTIONS = ["Ask my OK first", "Auto-post (Trusted)"];
-const REPLY_GATE_OPTIONS = ["AI drafts, I approve"];
+const FREQ_OPTIONS = ["Daily", "3x / week", "5x / week", "Manual"];
+const VIDEO_GATE_OPTIONS = [
+  "Ask my OK first",
+  "Auto after 12h",
+  "Auto-post (Trusted)",
+];
+const REPLY_GATE_OPTIONS = ["AI drafts, I approve", "Auto-reply safe comments"];
 const VOICEOVER_OPTIONS = ["AI Voice + Captions", "Text Captions Only"];
 
 const SECTIONS = [
@@ -187,6 +194,46 @@ function SetupFormBody({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
+
+  const [fillBusy, setFillBusy] = useState(false);
+  const [fillMsg, setFillMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [autopilotOn, setAutopilotOn] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    getAutopilotStatus()
+      .then((s) => setAutopilotOn(s.enabled))
+      .catch(() => setAutopilotOn(null));
+  }, []);
+
+  // Fills only empty boxes, so typed text is never overwritten.
+  const handleAutofill = async () => {
+    setFillMsg(null);
+    setFillBusy(true);
+    try {
+      const info = await autofillCompany(website.trim());
+      setBrand((v) => v || info.name.slice(0, 80));
+      setIndustry((v) => v || info.industry.slice(0, 80));
+      setAbout((v) => v || (info.about || info.products).slice(0, 400));
+      setAudience((v) => v || info.audience.slice(0, 160));
+      setUsp((v) => v || info.usp.slice(0, 160));
+      if (info.color) setBrandColor(info.color);
+      setDirty(true);
+      setFillMsg({ ok: true, text: "Empty fields filled. Check them, then Save." });
+    } catch (err) {
+      setFillMsg({ ok: false, text: err instanceof Error ? err.message : "Auto-fill failed" });
+    } finally {
+      setFillBusy(false);
+    }
+  };
+
+  const pickedDays = parseDays(freq);
+  const toggleDay = (day: string) => {
+    const next = WEEK_DAYS.filter((d) =>
+      d === day ? !pickedDays.includes(d) : pickedDays.includes(d)
+    );
+    setFreq(next.length ? next.join(",") : "Manual");
+    setDirty(true);
+  };
 
   const toggleArr = (arr: string[], val: string) => {
     setDirty(true);
@@ -529,17 +576,30 @@ function SetupFormBody({
 
               <div className="field">
                 <label htmlFor="b3">Website</label>
-                <input
-                  className="input"
-                  id="b3"
-                  value={website}
-                  aria-invalid={!webValid}
-                  onChange={(e) => {
-                    setWebsite(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder="https://yourcompany.com"
-                />
+                <div style={{ display: "flex", gap: "10px" }}>
+                  <input
+                    className="input"
+                    id="b3"
+                    value={website}
+                    aria-invalid={!webValid}
+                    onChange={(e) => {
+                      setWebsite(e.target.value);
+                      setDirty(true);
+                    }}
+                    placeholder="https://yourcompany.com"
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={fillBusy || !website.trim() || !webValid}
+                    onClick={() => void handleAutofill()}
+                  >
+                    {fillBusy ? "Reading..." : "Auto-fill"}
+                  </button>
+                </div>
+                {fillMsg && (
+                  <p className={fillMsg.ok ? "msg-ok" : "msg-err"}>{fillMsg.text}</p>
+                )}
                 {!webValid && (
                   <small className="msg-err" style={{ padding: "4px 8px" }}>
                     Enter a valid https:// link
@@ -919,6 +979,23 @@ function SetupFormBody({
                 </div>
               </div>
 
+              <div className="field setup-full">
+                <span className="lbl">Posting days</span>
+                <div className="chips">
+                  {WEEK_DAYS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className="chip"
+                      aria-pressed={pickedDays.includes(d)}
+                      onClick={() => toggleDay(d)}
+                    >
+                      {d}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="field">
                 <span className="lbl">Format</span>
                 <div className="chips">
@@ -971,6 +1048,14 @@ function SetupFormBody({
                 <h2>Approval</h2>
               </div>
             </div>
+
+            {autopilotOn !== null && (
+              <p className="msg-hint">
+                {autopilotOn
+                  ? "Autopilot is ON on the server: planning, auto-approve and auto-reply follow the choices below."
+                  : "Autopilot is OFF on the server, so automatic options will not run. Set AUTOPILOT_ENABLED=true in backend/.env and restart."}
+              </p>
+            )}
 
             <div className="setup-g2">
               <div className="field setup-full">
